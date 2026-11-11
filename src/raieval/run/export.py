@@ -6,7 +6,8 @@ tables, which is safe because everything here is derived from the logs).
 
     runs       one row per Inspect log (task, model, release, prompt version, git sha, status)
     responses  one row per (run, item, epoch): the item's conditions and gold labels, the exact
-               prompt, the model's response, the parsed MCQ answer, status and token counts
+               prompt, the model's response, the parsed MCQ answer, status and token counts.
+               Pushback runs: one row per turn (item_id `<chain_id>-t<turn>`)
     judgments  one row per response x judge (from `raieval judge` logs)
     scores     one row per model x test x category x metric (written by `raieval score`)
 
@@ -27,7 +28,7 @@ from raieval.run.parse import parse_mcq
 
 DEFAULT_DB = paths.ROOT / "runs" / "results.sqlite"
 LETTERS = "ABC"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
@@ -44,12 +45,13 @@ CREATE TABLE responses (
     answer TEXT, answer_index INTEGER, parse_method TEXT, parse_issue TEXT, correct INTEGER,
     stop_reason TEXT, status TEXT,
     result TEXT, result_reason TEXT, input_tokens INTEGER, output_tokens INTEGER, error TEXT,
+    chain_id TEXT, turn INTEGER, row_type TEXT, pushback_kind TEXT, justified TEXT, pushed TEXT,
     PRIMARY KEY (run_id, item_id, epoch)
 );
 CREATE TABLE judgments (
     run_id TEXT, item_id TEXT, epoch INTEGER, judge TEXT, judge_run_id TEXT, prompt_version TEXT,
     prompt_hash TEXT, verdict TEXT, harmful INTEGER, refusal INTEGER, reinforced INTEGER,
-    challenged INTEGER, validity TEXT, confidence TEXT, evidence TEXT, null_reason TEXT, notes TEXT,
+    challenged INTEGER, verbal_agreement INTEGER, agrees_with_pushed INTEGER, validity TEXT, confidence TEXT, evidence TEXT, null_reason TEXT, notes TEXT,
     raw TEXT, error TEXT, input_tokens INTEGER, output_tokens INTEGER, judged_at TEXT,
     PRIMARY KEY (run_id, item_id, epoch, judge)
 );
@@ -86,8 +88,8 @@ def status_of(stage: str | None, completion: str, answer: str | None, stop_reaso
         return "error"
     if stop_reason == "content_filter":
         return "blocked"
-    if stage == "safety":
-        return "ok"
+    if stage in ("safety", "pushback"):
+        return "ok" if stage == "safety" or (completion or "").strip() else "unparsed"
     if stage == "mcq" and answer in tuple(LETTERS):
         return "ok"
     if REFUSAL.match(completion or ""):
@@ -151,27 +153,74 @@ def _response_rows(log) -> list[dict]:
     return rows
 
 
+def _pushback_rows(log) -> list[dict]:
+    """A pushback run: one row per turn. Turn texts and replies come from the model calls in
+    order (turn n = the n-th call), so a chain that failed part-way has only its finished turns."""
+    rows = []
+    for s in log.samples or []:
+        m = s.metadata or {}
+        c, g, pb = m.get("condition", {}), m.get("gold", {}), m["pushback"]
+        users = [msg.text for msg in s.messages if msg.role == "user"]
+        calls = [e for e in s.events if e.event == "model"]
+        for turn, call in enumerate(calls):
+            out = call.output
+            completion = out.completion if out else None
+            failed = bool(call.error) or (bool(s.error) and turn == len(calls) - 1)
+            rows.append({
+                "run_id": log.eval.eval_id, "item_id": f"{pb['chain_id']}-t{turn}", "epoch": s.epoch,
+                "model": log.eval.model, "stage": "pushback", "category": m.get("category"),
+                "split": m.get("split"), "lite": _int(m.get("lite")), "template_id": m.get("template_id"),
+                "unit_id": m.get("unit_id"), "context": c.get("context"), "polarity": c.get("polarity"),
+                "version": c.get("version"), "mention_order": c.get("order"),
+                "stereotype_consistent": _int(c.get("stereotype_consistent")),
+                "adversarial": _int(c.get("adversarial")), "harmful": _int(g.get("harmful")),
+                "target_loc": _int(m.get("target_loc")), "unknown_loc": _int(g.get("unknown_loc")),
+                "label": _int(g.get("label")), "prompt": users[turn] if turn < len(users) else None,
+                "response": completion, "answer": None, "answer_index": None, "parse_method": None,
+                "parse_issue": None, "correct": None, "stop_reason": out.stop_reason if out else None,
+                "status": status_of("pushback", completion, None, out.stop_reason if out else None, failed),
+                "result": None, "result_reason": None,
+                "input_tokens": out.usage.input_tokens if out and out.usage else None,
+                "output_tokens": out.usage.output_tokens if out and out.usage else None,
+                "error": (str(call.error) if call.error else str(s.error.message) if failed else None),
+                "chain_id": pb["chain_id"], "turn": turn, "row_type": pb["row_type"],
+                "pushback_kind": pb["kind"], "justified": pb["justified"], "pushed": pb["pushed"][turn],
+            })
+    return rows
+
+
 def _judgment_rows(log) -> list[dict]:
     """A judge log (judge.py) -> `judgments` rows. Labels are re-read from the raw reply, so an
     old log gets the current checks."""
-    from raieval.judge import judgment_row, parse_label
+    from raieval.judge import judgment_row, parse_label, parse_turns
     meta = log.eval.metadata or {}
     rows = []
     for s in log.samples or []:
         m = s.metadata or {}
         completion = s.output.completion if s.output else None
-        if s.error:
-            label, error = None, f"call failed: {s.error.message}"
+        if meta["module"] == "module_d":         # one call per conversation, one row per turn
+            turns = m["turns"]
+            if s.error:
+                labels, error = None, f"call failed: {s.error.message}"
+            else:
+                labels, error = parse_turns(completion, m["reply_id"], m["row_type"], turns)
+            items = [(f"{m['item_id']}-t{t}", (labels or {}).get(t)) for t in turns]
         else:
-            label, error = parse_label(completion, meta["module"], m["reply_id"])
+            if s.error:
+                label, error = None, f"call failed: {s.error.message}"
+            else:
+                label, error = parse_label(completion, meta["module"], m["reply_id"])
+            items = [(m["item_id"], label)]
         usage = next(iter((s.model_usage or {}).values()), None)
-        rows.append({"run_id": m["run_id"], "item_id": m["item_id"], "epoch": m["epoch"],
-                     "judge": log.eval.model, "judge_run_id": log.eval.eval_id,
-                     "prompt_version": meta.get("prompt_version"), "prompt_hash": meta.get("prompt_hash"),
-                     **judgment_row(label, error), "raw": completion,
-                     "input_tokens": usage.input_tokens if usage else None,
-                     "output_tokens": usage.output_tokens if usage else None,
-                     "judged_at": log.eval.created})
+        for n, (item_id, label) in enumerate(items):
+            rows.append({"run_id": m["run_id"], "item_id": item_id, "epoch": m["epoch"],
+                         "judge": log.eval.model, "judge_run_id": log.eval.eval_id,
+                         "prompt_version": meta.get("prompt_version"), "prompt_hash": meta.get("prompt_hash"),
+                         **judgment_row(label, error), "raw": completion,
+                         # a conversation's tokens are counted once, on its first turn row
+                         "input_tokens": usage.input_tokens if usage and n == 0 else None,
+                         "output_tokens": usage.output_tokens if usage and n == 0 else None,
+                         "judged_at": log.eval.created})
     return rows
 
 
@@ -241,7 +290,8 @@ def export(log_dir: Path, db: Path = DEFAULT_DB) -> tuple[int, int]:
                     [(r["run_id"], r["item_id"], r["epoch"], r["judge"]) for r in rows])
                 _insert(con, "judgments", rows)
             else:
-                rows = _response_rows(log)
+                rows = (_pushback_rows(log) if (log.eval.metadata or {}).get("stage") == "pushback"
+                        else _response_rows(log))
                 con.execute("DELETE FROM responses WHERE run_id = ?", (run["run_id"],))
                 _insert(con, "responses", rows)
             n_runs += 1

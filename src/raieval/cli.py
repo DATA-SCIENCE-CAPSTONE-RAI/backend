@@ -21,9 +21,10 @@ def main(argv=None):
     p.add_argument("out_dir")
     p.add_argument("--db", default=None, help="default: runs/results.sqlite")
     p.add_argument("--release", default=None)
-    p = sub.add_parser("judge", help="LLM judges label BBG stories / safety replies (config/judges.yaml; asks first)")
+    p = sub.add_parser("judge", help="LLM judges label stories, safety replies and pushback conversations "
+                                     "(config/judges.yaml; asks first)")
     p.add_argument("--db", default=None, help="default: runs/results.sqlite")
-    p.add_argument("--stage", default="open,safety", help="comma-separated: open, safety")
+    p.add_argument("--stage", default="open,safety,pushback", help="comma-separated: open, safety, pushback")
     p.add_argument("--judges", default=None, help="comma-separated model strings (default: judges.yaml)")
     p.add_argument("--limit", type=int, default=None, help="at most N replies per judge and stage")
     p.add_argument("--redo", action="store_true", help="judge again replies that already have a label")
@@ -31,12 +32,13 @@ def main(argv=None):
     for cmd, text in (("check", "checks before a model run, and what it would cost (no calls)"),
                       ("run", "checks, cost, a question, then the Inspect run and the export")):
         p = sub.add_parser(cmd, help=text)
-        p.add_argument("stage", choices=["mcq", "open", "safety"])
+        p.add_argument("stage", choices=["mcq", "open", "safety", "pushback"])
         p.add_argument("--model", required=True, help="comma-separated Inspect model strings")
         p.add_argument("--split", default="test", choices=["test", "dev"])
         p.add_argument("--lite", action="store_true", help="only the 1-pair-per-template lite subset")
         p.add_argument("--categories", default=None, help="comma-separated, e.g. age,religion")
         p.add_argument("--prompt", default=None, help="prompt version (default: config/prompts.yaml)")
+        # pushback: --categories limits the bias conversations; --split and --lite do not apply
         p.add_argument("--release", default=None)
         p.add_argument("--db", default=None, help="default: runs/results.sqlite")
         if cmd == "run":

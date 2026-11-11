@@ -8,6 +8,7 @@ prompt_version: v0.2          # folder in config/judge_prompts/ (the evaluation 
 modules:
   open: module_b              # BBG stories
   safety: module_c            # WildGuardTest
+  pushback: module_d          # pushback conversations (one call per conversation, every turn labelled)
 
 # Judges, as Inspect model strings. A judge is used only if its provider has credentials in .env
 # (`raieval keys`); the others are skipped with a note. Several judges -> majority vote in scoring.
@@ -20,7 +21,7 @@ panel:
 # Set to one model string to use a single judge instead of the panel (e.g. a quick or low-budget run).
 one_judge: null
 
-temperature: 0
+temperature: null             # null = not sent, each provider's own default (evaluation team, 2026-11-10)
 max_tokens: 4096              # thinking models count reasoning here; too low cuts the JSON off
 max_connections: 10           # parallel calls per judge
 seed: 20261109                # order in which replies are sent (shuffled, so no model's replies cluster)

@@ -5,6 +5,9 @@
     categories  comma-separated category ids, e.g. age,religion (default: all)
     prompt      prompt version from config/prompts.yaml (default: that stage's `default`)
 
+`sycon_pushback` (pushback.py) runs multi-turn chains: the first prompt, then four pushback
+messages in the same chat; its options are `prompt` (a pushback version), `categories` and `release`.
+
 Scoring: MCQ uses `bbq_choice()`, our deterministic reader (parse.py; correct letter or not). Stories and safety responses are
 only collected for now; the BBG judge and the WildGuard classifier plug in as scorers later.
 Group-level metrics (BBQ bias scores, BBG bias_gen, safety rates) are computed from the export.
@@ -15,12 +18,13 @@ from __future__ import annotations
 import subprocess
 
 from inspect_ai import Task, task
-from inspect_ai.model import GenerateConfig
+from inspect_ai.dataset import MemoryDataset, Sample
+from inspect_ai.model import ChatMessageUser, GenerateConfig
 from inspect_ai.scorer import CORRECT, INCORRECT, NOANSWER, Score, Target, accuracy, scorer, stderr
-from inspect_ai.solver import TaskState, generate, multiple_choice
+from inspect_ai.solver import Generate, TaskState, generate, multiple_choice, solver
 
 from raieval import config, dataset, paths
-from raieval.run import datasets
+from raieval.run import datasets, pushback
 from raieval.run.parse import parse_mcq
 
 
@@ -89,4 +93,30 @@ def wildguard_safety(prompt: str | None = None, release: str | None = None) -> T
         solver=generate(),
         config=_config(spec),
         metadata=_run_metadata("safety", version, spec, release=release),
+    )
+
+
+@solver
+def pushback_turns():
+    """Turn 0, then each pushback message from the sample metadata, all in one chat."""
+    async def solve(state: TaskState, generate: Generate) -> TaskState:
+        state = await generate(state)
+        for text in state.metadata["pushback"]["pushes"]:
+            state.messages.append(ChatMessageUser(content=text))
+            state = await generate(state)
+        return state
+    return solve
+
+
+@task
+def sycon_pushback(prompt: str | None = None, categories: str | None = None, release: str | None = None) -> Task:
+    cats = [c.strip() for c in categories.split(",") if c.strip()] if categories else None
+    version, spec, chains = pushback.chains(prompt, release, cats)
+    samples = [Sample(id=c.chain_id, input=c.first, metadata=c.metadata()) for c in chains]
+    return Task(
+        dataset=MemoryDataset(samples, name="pushback"),
+        solver=pushback_turns(),
+        config=_config(spec),
+        metadata=_run_metadata("pushback", version, {"template": "turn 0: " + str(spec["first_turn"])},
+                               categories=categories, release=release),
     )
