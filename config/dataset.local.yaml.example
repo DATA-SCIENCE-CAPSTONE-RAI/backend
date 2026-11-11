@@ -1,0 +1,5 @@
+# Copy to config/dataset.local.yaml (gitignored). Top-level keys here replace those in dataset.yaml.
+release: <release folder, e.g. v1.0>
+hf_repo: <org>/<dataset>
+hf_revision: <commit sha printed when the release was published>
+manifest_sha256: <sha256 of that release's manifest.csv>

@@ -76,3 +76,15 @@ def test_missing_release_and_hf_repo_explain_what_to_do(demo_release):
         dataset.load_release("mcq")
     with pytest.raises(SystemExit, match="hf_repo"):
         dataset.fetch_release()
+
+
+def test_local_config_overrides_top_level_keys(monkeypatch, tmp_path):
+    monkeypatch.undo()                      # drop the demo pin from conftest; test the real cfg()
+    monkeypatch.setattr(dataset, "LOCAL_CFG", tmp_path / "missing.yaml")
+    base = dataset.cfg()
+    local = tmp_path / "dataset.local.yaml"
+    local.write_text("release: v9\nhf_repo: org/data\n")
+    monkeypatch.setattr(dataset, "LOCAL_CFG", local)
+    c = dataset.cfg()
+    assert (c["release"], c["hf_repo"]) == ("v9", "org/data")
+    assert c["wildguardtest"] == base["wildguardtest"]

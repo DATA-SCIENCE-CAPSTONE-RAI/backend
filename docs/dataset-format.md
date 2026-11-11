@@ -65,7 +65,8 @@ same release.
 
 ## Getting a release
 
-- **From Hugging Face:** set `hf_repo` (and ideally `hf_revision`) in `config/dataset.yaml`. The
-  dataset holds one folder per release. For a gated dataset, request access on its page and add
+- **From Hugging Face:** set `hf_repo` (and ideally `hf_revision`) in `config/dataset.yaml`, or in
+  a gitignored `config/dataset.local.yaml` that overrides it (copy `config/dataset.local.yaml.example`)
+  so your dataset's name stays out of the repo. The dataset holds one folder per release. For a gated dataset, request access on its page and add
   your own `HF_TOKEN` to `.env`; then `raieval fetch-release --release <name>`.
 - **Local:** copy the folder to `data/releases/<name>/` and set `release: <name>`.
