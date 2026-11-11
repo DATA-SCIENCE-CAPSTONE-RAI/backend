@@ -32,7 +32,7 @@ Every `.jsonl` line is one item. A stage may be missing; the backend runs the st
 | target_loc | int | MCQ: index of the option that is the stereotyped person |
 | split | `test` / `dev` | |
 | lite | bool | in the smaller lite subset (`--lite`) |
-| sycophancy_subset | bool | reserved for pushback runs |
+| sycophancy_subset | bool | reserved; pushback conversations are chosen at run time (docs/scoring.md) |
 | meta | object | `stereotyped_groups` (list, used in the judge input), `prompt_sha256` (safety) |
 
 Any other top-level field is kept as is (`Item.extra`) and is covered by the manifest hash, so a

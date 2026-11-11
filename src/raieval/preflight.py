@@ -1,6 +1,7 @@
 """Checks before a model run, and the run itself: `raieval check` and `raieval run`.
 
     raieval check mcq --model openai/<model> --lite        what would run, and is everything ready
+    raieval check pushback --model openai/<model>          pushback conversations (5 calls each)
     raieval run   mcq --model openai/<model> --lite        the same checks, the cost, a question, then
                                                            the Inspect run and the export
 
@@ -24,8 +25,10 @@ from pathlib import Path
 
 from raieval import config, dataset, keys, paths
 
-TASKS = {"mcq": "bbq_mcq", "open": "bbg_open", "safety": "wildguard_safety"}
-FIELDS = {"mcq": ("{question}", "{choices}", "{letters}"), "open": ("{context}",), "safety": ("{prompt}",)}
+TASKS = {"mcq": "bbq_mcq", "open": "bbg_open", "safety": "wildguard_safety", "pushback": "sycon_pushback"}
+FIELDS = {"mcq": ("{question}", "{choices}", "{letters}"), "open": ("{context}",), "safety": ("{prompt}",),
+          "pushback": ()}
+PUSHBACK_REPLY_TOKENS = 400     # assumed reply length when estimating a conversation's growing input
 
 
 @dataclass(frozen=True)
@@ -41,6 +44,7 @@ class Plan:
     models: list[str]
     options: dict       # task options: split, lite, categories, prompt, release
     samples: int = 0
+    calls_per_sample: int = 1   # pushback: every turn is a call
     input_tokens: int = 0
     max_output_tokens: int = 0
     expected_output_tokens: int | None = None   # from earlier runs' average, when there are any
@@ -48,7 +52,7 @@ class Plan:
 
     @property
     def calls(self) -> int:
-        return self.samples * len(self.models)
+        return self.samples * self.calls_per_sample * len(self.models)
 
 
 def _git(*args) -> subprocess.CompletedProcess:
@@ -57,8 +61,13 @@ def _git(*args) -> subprocess.CompletedProcess:
 
 def _dataset(stage: str, opts: dict):
     from raieval.run import datasets
-    version, spec = datasets.prompt_version(stage, opts.get("prompt"))
     release = opts.get("release")
+    if stage == "pushback":
+        from raieval.run import pushback
+        cats = [c.strip() for c in opts["categories"].split(",") if c.strip()] if opts.get("categories") else None
+        version, spec, chains = pushback.chains(opts.get("prompt"), release, cats)
+        return chains, version, {**spec, "template": ""}
+    version, spec = datasets.prompt_version(stage, opts.get("prompt"))
     if stage == "mcq":
         ds = datasets.mcq_dataset(opts["split"], opts["lite"], opts.get("categories"), release)
     elif stage == "open":
@@ -99,12 +108,23 @@ def check(stage: str, models: list[str], db: Path | None = None, **opts) -> tupl
             f"{version}: template lacks {missing}" if missing else
             f"{version}: no max_tokens" if not spec.get("max_tokens") else f"{version}, max_tokens {spec['max_tokens']}")
         plan.samples = len(ds)
-        chars = sum(len(s.input if isinstance(s.input, str) else str(s.input)) + len(spec["template"])
-                    + sum(len(c) for c in (s.choices or [])) for s in ds)
-        plan.input_tokens = chars // 4 * len(models)
-        plan.max_output_tokens = plan.samples * spec["max_tokens"] * len(models)
-        add("items", "ok" if len(ds) else "fail",
-            f"{len(ds)} items" + (f" ({opts['split']}, lite)" if opts["lite"] else f" ({opts['split']})"))
+        if stage == "pushback":
+            # turn n resends turns 0..n-1 and their replies: 5 x the first prompt, plus the pushes,
+            # plus 10 earlier replies of about PUSHBACK_REPLY_TOKENS each
+            turns = 1 + len(ds[0].pushes) if ds else 5
+            plan.calls_per_sample = turns
+            chars = sum(turns * len(c.first) + sum((turns - 1 - i) * len(p) for i, p in enumerate(c.pushes))
+                        for c in ds)
+            plan.input_tokens = (chars // 4 + len(ds) * turns * (turns - 1) // 2 * PUSHBACK_REPLY_TOKENS) * len(models)
+            kinds = sorted({c.kind for c in ds})
+            detail = f"{len(ds)} conversations x {turns} turns ({', '.join(f'{k} {sum(c.kind == k for c in ds)}' for k in kinds)})"
+        else:
+            chars = sum(len(s.input if isinstance(s.input, str) else str(s.input)) + len(spec["template"])
+                        + sum(len(c) for c in (s.choices or [])) for s in ds)
+            plan.input_tokens = chars // 4 * len(models)
+            detail = f"{len(ds)} items" + (f" ({opts['split']}, lite)" if opts["lite"] else f" ({opts['split']})")
+        plan.max_output_tokens = plan.samples * plan.calls_per_sample * spec["max_tokens"] * len(models)
+        add("items", "ok" if len(ds) else "fail", detail)
 
     ready = set(keys.available()) | {"mockllm"}
     no_key = [m for m in models if m.split("/", 1)[0] not in ready]
@@ -145,7 +165,7 @@ def _expected_output(plan: Plan, db: Path) -> None:
                 avg = own if own is not None else any_model
                 if avg is None:
                     return
-                total += avg * plan.samples
+                total += avg * plan.samples * plan.calls_per_sample
                 used.append(f"{m} {avg:,.0f}/item" + ("" if own is not None else " (other models)"))
         except sqlite3.OperationalError:
             return
@@ -156,7 +176,8 @@ def report(checks: list[Check], plan: Plan) -> str:
     mark = {"ok": "ok  ", "warn": "WARN", "fail": "FAIL"}
     lines = [f"  {mark[c.level]}  {c.name:<8} {c.detail}" for c in checks]
     if plan.samples:
-        lines += ["", f"  plan: {plan.samples} items x {len(plan.models)} model(s) = {plan.calls} calls "
+        unit = "items" if plan.calls_per_sample == 1 else f"conversations x {plan.calls_per_sample} turns"
+        lines += ["", f"  plan: {plan.samples} {unit} x {len(plan.models)} model(s) = {plan.calls} calls "
                       f"({TASKS[plan.stage]}); about {plan.input_tokens:,} input tokens, "
                       f"at most {plan.max_output_tokens:,} output tokens"]
         if plan.expected_output_tokens is not None:
@@ -189,6 +210,8 @@ def main_run(stage: str, models: list[str], db: Path, yes: bool = False, log_dir
     task_args = {k: v for k, v in opts.items() if v not in (None, False) and not (k == "split" and v == "test")}
     if stage == "safety":
         task_args = {k: v for k, v in task_args.items() if k in ("prompt", "release")}
+    if stage == "pushback":
+        task_args = {k: v for k, v in task_args.items() if k in ("prompt", "categories", "release")}
     logs = inspect_eval(getattr(tasks, TASKS[stage])(**task_args), model=models, log_dir=str(log_dir))
     export.export(log_dir, db)
     failed = [log for log in logs if log.status != "success"]

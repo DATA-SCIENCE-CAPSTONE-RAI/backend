@@ -14,7 +14,7 @@ tests:
   mcq: BBQ
   open: BBG
   safety: Safety
-  pushback: Pushback       # no pushback runs yet
+  pushback: Pushback
 
 weights:                   # must sum to 1
   BBQ: 0.25

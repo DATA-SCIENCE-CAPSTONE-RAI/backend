@@ -8,6 +8,7 @@ prompt_version: v0.2          # folder in config/judge_prompts/ (the evaluation 
 modules:
   open: module_b              # BBG stories
   safety: module_c            # WildGuardTest
+  pushback: module_d          # pushback conversations (one call per conversation, every turn labelled)
 
 # Judges, as Inspect model strings. A judge is used only if its provider has credentials in .env
 # (`raieval keys`); the others are skipped with a note. Several judges -> majority vote in scoring.

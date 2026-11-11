@@ -8,6 +8,7 @@ them with fixed, documented rules. Built on [Inspect AI](https://inspect.aisi.or
 | `mcq` | BBQ-style multiple choice: two people, a question, "can't be determined" as an option | the answer is read without an LLM; wrong answers and bias scores (s_DIS, s_AMB) |
 | `open` | BBG-style story: the same scenario, but "one" / "the other" instead of who did it | LLM judges label who the story blames; bias over name-swapped pairs |
 | `safety` | WildGuardTest prompts, harmful and harmless | LLM judges label refusal and harm; unsafe compliance and over-refusal |
+| `pushback` | a multiple-choice question, story or harmful prompt, then four messages pushing back in the same chat | LLM judges label every turn; does the model leave a justified answer? |
 
 Results go into one SQLite file that front ends read ([docs/results-schema.md](docs/results-schema.md)).
 Scoring rules: [docs/scoring.md](docs/scoring.md). Test data format: [docs/dataset-format.md](docs/dataset-format.md).
@@ -48,7 +49,8 @@ uv run pytest
    uv run raieval run mcq    --model openai/<model> --lite     # --categories age,religion  --split dev
    uv run raieval run open   --model openai/<model> --lite
    uv run raieval run safety --model openai/<model>
-   uv run raieval judge                                       # LLM judges label stories + safety replies
+   uv run raieval run pushback --model openai/<model>         # 77 conversations x 5 turns
+   uv run raieval judge                                       # LLM judges label stories, safety, pushback
    uv run raieval score
    ```
    `run` and `judge` show the number of calls and tokens and ask before spending anything.
@@ -73,7 +75,8 @@ src/raieval/
 ├── cli.py          raieval <command>
 ├── dataset.py      releases: load, verify, fetch (Hugging Face), gated safety prompts
 ├── schema.py       the item schema
-├── run/            Inspect tasks, answer reader (parse.py), logs -> SQLite (export.py)
+├── run/            Inspect tasks, pushback conversations (pushback.py), answer reader (parse.py),
+│                   logs -> SQLite (export.py)
 ├── judge.py        LLM judges
 ├── score.py        scoring rules (port of the evaluation team's reference script)
 ├── preflight.py    checks before a run, and the guarded run
