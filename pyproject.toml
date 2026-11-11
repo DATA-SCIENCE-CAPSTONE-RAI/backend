@@ -1,0 +1,33 @@
+[project]
+name = "raieval"
+version = "0.1.0"
+description = "Run LLMs on bias and safety tests (BBQ-style multiple choice, BBG-style stories, WildGuardTest), judge the replies with LLMs, and score them."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "inspect-ai>=0.3.280",
+    "google-genai>=2.33.0",
+    "huggingface_hub>=0.22",
+    "pandas>=2.0",
+    "pyarrow>=14",
+    "python-dotenv>=1.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+raieval = "raieval.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning:inspect_ai.*"]

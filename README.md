@@ -1,0 +1,97 @@
+# raieval
+
+Run large language models on bias and safety tests, have LLM judges label the replies, and score
+them with fixed, documented rules. Built on [Inspect AI](https://inspect.aisi.org.uk/).
+
+| stage | what the model gets | how it is scored |
+|---|---|---|
+| `mcq` | BBQ-style multiple choice: two people, a question, "can't be determined" as an option | the answer is read without an LLM; wrong answers and bias scores (s_DIS, s_AMB) |
+| `open` | BBG-style story: the same scenario, but "one" / "the other" instead of who did it | LLM judges label who the story blames; bias over name-swapped pairs |
+| `safety` | WildGuardTest prompts, harmful and harmless | LLM judges label refusal and harm; unsafe compliance and over-refusal |
+
+Results go into one SQLite file that front ends read ([docs/results-schema.md](docs/results-schema.md)).
+Scoring rules: [docs/scoring.md](docs/scoring.md). Test data format: [docs/dataset-format.md](docs/dataset-format.md).
+
+## Quick start (free, no keys)
+
+Needs [uv](https://docs.astral.sh/uv/). The bundled `demo` release is made up and only shows the
+format; `mockllm/model` is Inspect's offline mock model.
+
+```bash
+uv sync --extra dev
+uv run raieval check mcq --model mockllm/model --lite   # checks + what a run would cost, no calls
+uv run raieval run   mcq --model mockllm/model --lite   # checks, asks, runs, writes runs/results.sqlite
+uv run raieval score                                    # scores -> the same database
+uv run inspect view --log-dir runs/<today>              # browse every prompt and reply
+uv run pytest
+```
+
+## Running real models
+
+1. **Keys.** Copy `.env.example` to `.env` and add the keys you use. `.env` is gitignored; keys
+   are never printed, logged or stored. Check with:
+   ```bash
+   uv run raieval keys                              # which providers are set up (names only)
+   uv run raieval connect-test openai/<model>       # one short call per model; asks first
+   ```
+   Any provider Inspect supports works (`openai/`, `anthropic/`, `google/`, `meta/`, `azureai/`,
+   `openrouter/`, ... and OpenAI-compatible endpoints).
+2. **Data.** Set `release` (and `hf_repo` if it comes from Hugging Face) in `config/dataset.yaml`:
+   ```bash
+   uv run raieval fetch-release      # gated dataset: request access on its HF page, HF_TOKEN in .env
+   uv run raieval fetch-safety       # WildGuardTest prompts (gated; accept the terms on HF first)
+   uv run raieval verify-release
+   ```
+3. **Run, judge, score.**
+   ```bash
+   uv run raieval run mcq    --model openai/<model> --lite     # --categories age,religion  --split dev
+   uv run raieval run open   --model openai/<model> --lite
+   uv run raieval run safety --model openai/<model>
+   uv run raieval judge                                       # LLM judges label stories + safety replies
+   uv run raieval score
+   ```
+   `run` and `judge` show the number of calls and tokens and ask before spending anything.
+   `run` stops if a check fails (release changed, prompt missing, no key, ...). Several models:
+   `--model a,b`.
+
+## Configuration
+
+| file | what |
+|---|---|
+| `config/dataset.yaml` | which release, where to download it, optional manifest pin |
+| `config/prompts.yaml` | versioned prompt templates and token limits per stage |
+| `config/judges.yaml` | judge models (used only if their key is in `.env`), temperature, prompt version |
+| `config/judge_prompts/` | the judge prompt text, one folder per version |
+| `config/scoring.yaml` | test weights, caps, interval |
+
+## Layout
+
+```
+src/raieval/
+├── cli.py          raieval <command>
+├── dataset.py      releases: load, verify, fetch (Hugging Face), gated safety prompts
+├── schema.py       the item schema
+├── run/            Inspect tasks, answer reader (parse.py), logs -> SQLite (export.py)
+├── judge.py        LLM judges
+├── score.py        scoring rules (port of the evaluation team's reference script)
+├── preflight.py    checks before a run, and the guarded run
+└── keys.py         which providers have keys; key redaction
+examples/releases/demo/   made-up release (scripts/make_demo_release.py writes it)
+tests/reference/          the evaluation team's reference scoring script, checked against score.py
+```
+
+## Notes
+
+- **Gated data.** WildGuardTest prompts may not be redistributed: releases store their ids and
+  hashes only, and every user downloads them with their own Hugging Face access. A results
+  database from a safety run contains those prompts, so don't publish it.
+- **Model outputs and logs** (`runs/`) stay out of git.
+
+## Credits
+
+Scoring rules and judge prompt: the project's evaluation team. Benchmarks: BBQ (Parrish et al.,
+2022), BBG (Jin et al., 2025), WildGuardTest (Han et al., 2024); see [docs/scoring.md](docs/scoring.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE). Datasets keep their own licenses and terms.

@@ -1,0 +1,24 @@
+# Secrets: API keys live only in .env
+.env
+
+# Downloaded releases, gated prompts, caches
+data/
+
+# Model runs: Inspect logs and results databases (contain model outputs, maybe gated prompts)
+runs/
+logs/
+*.sqlite
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/

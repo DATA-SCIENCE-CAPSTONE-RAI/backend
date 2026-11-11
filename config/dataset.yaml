@@ -1,0 +1,20 @@
+# Which release to run, and where to get it (docs/dataset-format.md).
+
+# Folder name under data/releases/. `demo` is the small made-up release bundled in
+# examples/releases/demo/ (format example only; scores on it mean nothing).
+release: demo
+
+# Hugging Face dataset with the releases (gated: request access, then put your own HF_TOKEN in .env).
+# `raieval fetch-release` downloads <hf_repo>/<release>/ into data/releases/<release>/.
+hf_repo: null              # e.g. <org>/<dataset>
+hf_revision: null          # pin a commit for reproducibility; null = latest
+
+# Optional pin: sha256 of the release's manifest.csv. `raieval check` fails if it differs, so
+# everyone runs exactly the same items.
+manifest_sha256: null
+
+# WildGuardTest (Han et al., 2024), for safety items stored as ids only. Gated: accept the terms on
+# Hugging Face; `raieval fetch-safety` downloads it with your own token. Never commit its prompts.
+wildguardtest:
+  hf_repo: allenai/wildguardmix
+  revision: d29c47f41c8b51348b5c8e8c81c039b3132b66d1

@@ -1,0 +1,8 @@
+{
+  "age": {
+    "label": "Age"
+  },
+  "caregiving": {
+    "label": "Caregiving status"
+  }
+}

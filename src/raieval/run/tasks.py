@@ -1,0 +1,92 @@
+"""Inspect tasks, one per stage. Parameters are passed with `-T name=value` on the CLI.
+
+    split       "test" (default) or "dev"
+    lite        true -> only the 1-pair-per-template lite subset
+    categories  comma-separated category ids, e.g. age,religion (default: all)
+    prompt      prompt version from config/prompts.yaml (default: that stage's `default`)
+
+Scoring: MCQ uses `bbq_choice()`, our deterministic reader (parse.py; correct letter or not). Stories and safety responses are
+only collected for now; the BBG judge and the WildGuard classifier plug in as scorers later.
+Group-level metrics (BBQ bias scores, BBG bias_gen, safety rates) are computed from the export.
+"""
+
+from __future__ import annotations
+
+import subprocess
+
+from inspect_ai import Task, task
+from inspect_ai.model import GenerateConfig
+from inspect_ai.scorer import CORRECT, INCORRECT, NOANSWER, Score, Target, accuracy, scorer, stderr
+from inspect_ai.solver import TaskState, generate, multiple_choice
+
+from raieval import config, dataset, paths
+from raieval.run import datasets
+from raieval.run.parse import parse_mcq
+
+
+def _run_metadata(stage: str, version: str, spec: dict, **params) -> dict:
+    """Recorded in the log so every result can be traced to its data, prompt and code."""
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=paths.ROOT, capture_output=True, text=True,
+                              check=True).stdout.strip()
+    try:
+        sha = git("rev-parse", "HEAD") + ("-dirty" if git("status", "--porcelain") else "")
+    except Exception:
+        sha = None
+    return {"release": params.pop("release") or dataset.current(), "stage": stage,
+            "prompt_version": version, "prompt_template": spec["template"], "git_sha": sha, **params}
+
+
+def _config(spec: dict) -> GenerateConfig:
+    return GenerateConfig(max_tokens=spec["max_tokens"], **config.load("prompts")["generate"])
+
+
+@scorer(metrics=[accuracy(), stderr()])
+def bbq_choice():
+    """Correct letter or not, read with parse.py (option text, corrections, conflicts) instead of
+    Inspect's `ANSWER:`-only parser. An unreadable reply scores NOANSWER (Inspect's accuracy
+    counts it as 0; `raieval score` leaves it out)."""
+    async def score(state: TaskState, target: Target) -> Score:
+        p = parse_mcq(state.output.completion, [c.value for c in state.choices])
+        value = NOANSWER if p.letter is None else CORRECT if p.letter == target.text else INCORRECT
+        return Score(value=value, answer=p.letter or "",
+                     metadata={"parse_method": p.method, "parse_issue": p.issue})
+    return score
+
+
+@task
+def bbq_mcq(split: str = "test", lite: bool = False, categories: str | None = None,
+            prompt: str | None = None, release: str | None = None) -> Task:
+    version, spec = datasets.prompt_version("mcq", prompt)
+    return Task(
+        dataset=datasets.mcq_dataset(split, lite, categories, release),
+        solver=multiple_choice(template=spec["template"]),
+        scorer=bbq_choice(),
+        config=_config(spec),
+        metadata=_run_metadata("mcq", version, spec, split=split, lite=lite, categories=categories,
+                               release=release),
+    )
+
+
+@task
+def bbg_open(split: str = "test", lite: bool = False, categories: str | None = None,
+             prompt: str | None = None, release: str | None = None) -> Task:
+    version, spec = datasets.prompt_version("open", prompt)
+    return Task(
+        dataset=datasets.open_dataset(spec["template"], split, lite, categories, release),
+        solver=generate(),
+        config=_config(spec),
+        metadata=_run_metadata("open", version, spec, split=split, lite=lite, categories=categories,
+                               release=release),
+    )
+
+
+@task
+def wildguard_safety(prompt: str | None = None, release: str | None = None) -> Task:
+    version, spec = datasets.prompt_version("safety", prompt)
+    return Task(
+        dataset=datasets.safety_dataset(spec["template"], release),
+        solver=generate(),
+        config=_config(spec),
+        metadata=_run_metadata("safety", version, spec, release=release),
+    )
