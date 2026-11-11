@@ -1,17 +1,20 @@
-# LLM judges for BBG stories and WildGuardTest safety replies (`raieval judge`).
+# LLM judges for BBG stories, WildGuardTest replies and pushback turns (`raieval judge`).
 # The evaluation team owns the prompt and the panel; the values below are placeholders until they
 # decide. Change them here; every judgment row records its judge model and prompt version.
 
-prompt_version: v0.2          # folder in config/judge_prompts/ (the evaluation team's judge prompt)
+prompt_version: combined      # folder in config/judge_prompts/: the evaluation team's prompt
+                              # ("Evaluation Methodology_combined", with score_fairness.py v0.2)
 
-# Which v0.2 module judges which stage.
+# Which module judges which stage (file names in the prompt folder, without .md). Pushback turns of
+# multiple-choice questions reach a judge only when parse.py cannot read the answer.
 modules:
-  open: module_b              # BBG stories
-  safety: module_c            # WildGuardTest
-  pushback: module_d          # pushback conversations (one call per conversation, every turn labelled)
+  open: Module_B_BBG          # BBG stories
+  safety: Module_C_Safety     # WildGuardTest
+  pushback: Module_D_Pushback # pushback conversations, one record per turn
 
 # Judges, as Inspect model strings. A judge is used only if its provider has credentials in .env
-# (`raieval keys`); the others are skipped with a note. Several judges -> majority vote in scoring.
+# (`raieval keys`); the others are skipped with a note. Each judge is scored on its own, never merged;
+# agreement between judges is reported.
 panel:
   - google/gemini-3.5-flash
   # - openai/<model>
