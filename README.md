@@ -24,6 +24,7 @@ uv run raieval check mcq --model mockllm/model --lite   # checks + what a run wo
 uv run raieval run   mcq --model mockllm/model --lite   # checks, asks, runs, writes runs/results.sqlite
 uv run raieval score                                    # scores -> the same database
 uv run inspect view --log-dir runs/<today>              # browse every prompt and reply
+uv run raieval demo-db                                  # every table filled by mock models -> runs/demo.sqlite
 uv run pytest
 ```
 
