@@ -5,6 +5,8 @@
     raieval fetch-safety                     download the WildGuardTest prompts (gated, same way)
     raieval verify-release                   check files and manifest hashes
 
+Settings come from config/dataset.yaml; a gitignored config/dataset.local.yaml, if present,
+overrides its top-level keys (your team's dataset and pins, kept out of this repo).
 A release lives in data/releases/<name>/ (gitignored). The bundled `demo` release in
 examples/releases/demo/ is made up and only shows the format; tests and the quick start use it.
 
@@ -21,16 +23,22 @@ import json
 import os
 from pathlib import Path
 
+import yaml
+
 from raieval import config, paths
 from raieval.schema import STAGES, Item, read_jsonl
 
 STAGE_DIRS = ("mcq", "open", "safety")
 SAFETY_IDS = "safety_ids.jsonl"         # safety items without prompt text (ids + hashes)
 WGT_FILE = "test/wildguard_test.parquet"
+LOCAL_CFG = paths.CONFIG / "dataset.local.yaml"
 
 
 def cfg() -> dict:
-    return config.load("dataset")
+    c = dict(config.load("dataset"))
+    if LOCAL_CFG.exists():
+        c.update(yaml.safe_load(LOCAL_CFG.read_text()) or {})
+    return c
 
 
 def current() -> str:

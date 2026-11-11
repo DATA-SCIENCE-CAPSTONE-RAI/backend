@@ -1,4 +1,5 @@
 # Secrets: API keys live only in .env
+config/*.local.yaml
 .env
 
 # Downloaded releases, gated prompts, caches

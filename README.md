@@ -36,7 +36,8 @@ uv run pytest
    ```
    Any provider Inspect supports works (`openai/`, `anthropic/`, `google/`, `meta/`, `azureai/`,
    `openrouter/`, ... and OpenAI-compatible endpoints).
-2. **Data.** Set `release` (and `hf_repo` if it comes from Hugging Face) in `config/dataset.yaml`:
+2. **Data.** Set `release` (and `hf_repo` if it comes from Hugging Face) in `config/dataset.yaml`,
+   or copy `config/dataset.local.yaml.example` to `config/dataset.local.yaml` (gitignored, overrides it):
    ```bash
    uv run raieval fetch-release      # gated dataset: request access on its HF page, HF_TOKEN in .env
    uv run raieval fetch-safety       # WildGuardTest prompts (gated; accept the terms on HF first)
@@ -59,6 +60,7 @@ uv run pytest
 | file | what |
 |---|---|
 | `config/dataset.yaml` | which release, where to download it, optional manifest pin |
+| `config/dataset.local.yaml` | optional, gitignored: your own values for the keys above |
 | `config/prompts.yaml` | versioned prompt templates and token limits per stage |
 | `config/judges.yaml` | judge models (used only if their key is in `.env`), temperature, prompt version |
 | `config/judge_prompts/` | the judge prompt text, one folder per version |
