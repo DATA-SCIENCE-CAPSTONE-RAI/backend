@@ -261,7 +261,7 @@ def main(db: Path, stages: list[str], judge_models: list[str] | None = None, lim
     if not calls:
         print("judge: nothing to judge (every reply already has a label from these judges)")
         return 0
-    print(f"judge: {calls} calls (prompt {cfg['prompt_version']}, temperature {cfg['temperature']}, "
+    print(f"judge: {calls} calls (prompt {cfg['prompt_version']}, temperature {'provider default' if cfg['temperature'] is None else cfg['temperature']}, "
           f"max_tokens {cfg['max_tokens']})")
     for (judge, stage), rows in plan.items():
         tin, tout = estimate(rows, cfg, stage)
