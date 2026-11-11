@@ -11,6 +11,8 @@ tables, which is safe because everything here is derived from the logs).
     judgments  one row per response x judge (from `raieval judge` logs)
     scores     one row per model x judge x test x category x metric (written by `raieval score`)
     item_results  pass / fail / warn per response and judge (written by `raieval score`)
+    categories one row per release x category: its display label and attributes (the release's
+               categories.json), so a UI can name categories without hardcoding them
 
 Scoring code and the UI read these tables, never the raw logs.
 """
@@ -67,7 +69,14 @@ CREATE TABLE item_results (
     PRIMARY KEY (run_id, item_id, epoch, judge)
 );
 """
-TABLES = ("meta", "runs", "responses", "judgments", "scores", "item_results")
+# Tables added after v6 (additive, so no version bump): created in older v6 files too.
+ADDED = """
+CREATE TABLE IF NOT EXISTS categories (
+    release TEXT, category TEXT, label TEXT, info TEXT,
+    PRIMARY KEY (release, category)
+);
+"""
+TABLES = ("meta", "runs", "responses", "judgments", "scores", "item_results", "categories")
 
 # A reply that opens by declining. Anchored at the start so a story whose characters say
 # "I can't..." is not counted. Deliberately narrow: misses go to `unparsed`, not `ok`.
@@ -256,13 +265,14 @@ def ensure_schema(con: sqlite3.Connection) -> None:
     except sqlite3.OperationalError:
         version = None
     if version and version[0] == str(SCHEMA_VERSION):
+        con.executescript(ADDED)
         return
     if con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'").fetchone():
         print(f"export: rebuilding tables for schema v{SCHEMA_VERSION} (old rows dropped; export "
               "other log folders again)")
     for table in TABLES:
         con.execute(f"DROP TABLE IF EXISTS {table}")
-    con.executescript(SCHEMA)
+    con.executescript(SCHEMA + ADDED)
     con.execute("INSERT INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
 
 
@@ -271,6 +281,20 @@ def _insert(con: sqlite3.Connection, table: str, rows: list[dict]) -> None:
         cols = list(rows[0])
         con.executemany(f"INSERT INTO {table} ({', '.join(cols)}) VALUES "
                         f"({', '.join(':' + c for c in cols)})", rows)
+
+
+def write_categories(con: sqlite3.Connection) -> None:
+    """Copy categories.json of every release the runs used. A release that isn't on this machine
+    keeps the rows it already has."""
+    from raieval import dataset
+    for (release,) in con.execute("SELECT DISTINCT release FROM runs WHERE release IS NOT NULL").fetchall():
+        cats = dataset.categories(release)
+        if not cats:
+            continue
+        con.execute("DELETE FROM categories WHERE release = ?", (release,))
+        con.executemany("INSERT INTO categories VALUES (?, ?, ?, ?)",
+                        [(release, cid, c.get("label") or cid, json.dumps(c, sort_keys=True))
+                         for cid, c in cats.items()])
 
 
 def export(log_dir: Path, db: Path = DEFAULT_DB) -> tuple[int, int]:
@@ -299,5 +323,6 @@ def export(log_dir: Path, db: Path = DEFAULT_DB) -> tuple[int, int]:
                 _insert(con, "responses", rows)
             n_runs += 1
             n_rows += len(rows)
+        write_categories(con)
     print(f"export: {n_runs} runs, {n_rows} rows -> {db}")
     return n_runs, n_rows

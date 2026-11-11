@@ -8,6 +8,10 @@ Every table and column below already exists (schema v6). Status says whether it 
 **now** = filled by the current export; **planned** = column exists but stays empty until that
 feature lands (product connections).
 
+**To build a front end without running anything:** `uv run raieval demo-db` writes
+`runs/demo.sqlite` with every table filled: the made-up `demo` release, all four tests, two mock
+models and two mock judges. No keys, no calls; the numbers mean nothing, the shape is real.
+
 ## Rules
 
 - **Read-only for the UI.** Only `raieval export` / `raieval score` write to the file.
@@ -182,7 +186,7 @@ A model's scores combine its newest successful run of each stage for the release
 | judge | TEXT | the judge whose labels were scored (`script-only` if no judge has labelled anything); agreement rows: `<judge a>\|<judge b>` |
 | release | TEXT | e.g. `v1.0` |
 | test | TEXT | `BBQ`, `BBG`, `Safety`, `Pushback`, or `overall` |
-| category | TEXT | category id from the release (e.g. `age`), or `all` |
+| category | TEXT | category id from the release (e.g. `age`; its label is in `categories`), `Safety` for the safety prompts (one group), or `all` |
 | metric | TEXT | see below |
 | value | REAL | number, when the metric is numeric |
 | text | TEXT | text or JSON, when it isn't (verdict, excluded counts, outcomes) |
@@ -209,6 +213,17 @@ Metrics, `category = all` unless noted:
 | overall | `score` | weighted average of the test scores; `text` lists the tests included (missing tests are left out and weights rescaled) |
 
 Always show the test scores next to the overall score, never only the overall score.
+
+### `categories`: one row per release × category (written by `raieval export`)
+
+The release's `categories.json`, so a UI names categories without hardcoding them. Added after
+v6 without a version bump: `raieval export` creates it in older v6 files too.
+
+| column | type | notes |
+|---|---|---|
+| release, category | TEXT | → `responses.category`, `scores.category` |
+| label | TEXT | display name, e.g. `Age` |
+| info | TEXT (JSON) | the release's whole entry for the category (label and any attributes the release defines) |
 
 ## Example queries
 

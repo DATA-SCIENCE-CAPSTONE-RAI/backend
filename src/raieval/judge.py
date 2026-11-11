@@ -297,9 +297,10 @@ def estimate(rows: list[dict], cfg: dict, stage: str) -> tuple[int, int]:
 
 
 def main(db: Path, stages: list[str], judge_models: list[str] | None = None, limit: int | None = None,
-         redo: bool = False, yes: bool = False, log_dir: Path | None = None, models=None) -> int:
+         redo: bool = False, yes: bool = False, log_dir: Path | None = None, models=None,
+         release: str | None = None) -> int:
     """Judge pending replies, then export the judge logs into `db`. `models` (Inspect Model
-    objects) is for tests; normally judges come from config/judges.yaml or --judges."""
+    objects) is for tests and the demo; normally judges come from config/judges.yaml or --judges."""
     from inspect_ai import eval as inspect_eval
 
     from raieval.run import export
@@ -315,7 +316,7 @@ def main(db: Path, stages: list[str], judge_models: list[str] | None = None, lim
     with sqlite3.connect(db) as con:
         for judge in use:
             for stage in stages:
-                rows = pending(con, stage, judge, redo=redo)
+                rows = pending(con, stage, judge, release, redo=redo)
                 if rows:
                     plan[judge, stage] = rows[:limit] if limit else rows
     calls = sum(len(r) for r in plan.values())
@@ -334,7 +335,7 @@ def main(db: Path, stages: list[str], judge_models: list[str] | None = None, lim
     log_dir = log_dir or paths.ROOT / "runs" / "judges" / date.today().isoformat()
     by_name = {str(m): m for m in models or []}
     for (judge, stage), rows in plan.items():
-        inspect_eval(judge_task(stage, rows, cfg), model=by_name.get(judge, judge), log_dir=str(log_dir),
+        inspect_eval(judge_task(stage, rows, cfg, release), model=by_name.get(judge, judge), log_dir=str(log_dir),
                      max_connections=cfg["max_connections"], display="none" if models else None)
     export.export(log_dir, db)
     return 0

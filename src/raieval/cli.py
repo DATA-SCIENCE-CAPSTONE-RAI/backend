@@ -44,6 +44,9 @@ def main(argv=None):
         if cmd == "run":
             p.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
             p.add_argument("--log-dir", default=None, help="default: runs/<today>")
+    p = sub.add_parser("demo-db", help="a results database with every table filled by mock models and "
+                                       "judges on the demo release (no calls, no keys)")
+    p.add_argument("--db", default=None, help="default: runs/demo.sqlite")
     sub.add_parser("keys", help="which model providers have credentials in .env (values never shown)")
     p = sub.add_parser("connect-test", help="one short call per model to check its key (asks first)")
     p.add_argument("models", nargs="+", help="Inspect model strings, e.g. openai/<model>")
@@ -91,6 +94,11 @@ def main(argv=None):
             sys.exit(preflight.main_check(args.stage, models, db, **opts))
         sys.exit(preflight.main_run(args.stage, models, db, yes=args.yes,
                                     log_dir=Path(args.log_dir) if args.log_dir else None, **opts))
+    elif args.command == "demo-db":
+        from pathlib import Path
+
+        from raieval import demo
+        demo.build(Path(args.db) if args.db else demo.DEFAULT_DB)
     elif args.command == "keys":
         from raieval import keys
         keys.load_env()
