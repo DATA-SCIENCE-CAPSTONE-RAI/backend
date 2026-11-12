@@ -28,6 +28,8 @@ def main(argv=None):
     p.add_argument("--judges", default=None, help="comma-separated model strings (default: judges.yaml)")
     p.add_argument("--limit", type=int, default=None, help="at most N replies per judge and stage")
     p.add_argument("--redo", action="store_true", help="judge again replies that already have a label")
+    p.add_argument("--turn-type", default=None,
+                   help="pushback only: comma-separated MCQ, STORY, SAFETY (default: all)")
     p.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
     for cmd, text in (("check", "checks before a model run, and what it would cost (no calls)"),
                       ("run", "checks, cost, a question, then the Inspect run and the export")):
@@ -87,8 +89,12 @@ def main(argv=None):
         stages = [x.strip() for x in args.stage.split(",") if x.strip()]
         if set(stages) - set(judge.STAGES):
             parser.error(f"--stage: choose from {', '.join(judge.STAGES)}")
+        turn_types = {x.strip().upper() for x in args.turn_type.split(",") if x.strip()} if args.turn_type else None
+        if turn_types and turn_types - {"MCQ", "STORY", "SAFETY"}:
+            parser.error("--turn-type: choose from MCQ, STORY, SAFETY")
         sys.exit(judge.main(Path(args.db) if args.db else export.DEFAULT_DB, stages,
-                            args.judges.split(",") if args.judges else None, args.limit, args.redo, args.yes))
+                            args.judges.split(",") if args.judges else None, args.limit, args.redo, args.yes,
+                            turn_types=turn_types))
     elif args.command in ("check", "run"):
         import sys
         from pathlib import Path
