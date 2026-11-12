@@ -52,7 +52,7 @@ models and two mock judges. No keys, no calls; the numbers mean nothing, the sha
 | task_args | TEXT (JSON) | now | filters used: split, lite, categories |
 | generate_config | TEXT (JSON) | now | temperature, max_tokens |
 | judges | TEXT (JSON) | not used | judges are per row in `judgments.judge` |
-| weights | TEXT (JSON) | not used | test weights live in `config/scoring.yaml`; the weight applied is in `scores` (`metric = weight`) |
+| weights | TEXT (JSON) | now (API runs) | weights chosen in a web UI for this run (`raieval serve`); scoring still uses `config/scoring.yaml`, and the weight applied is in `scores` (`metric = weight`) |
 | samples | INTEGER | now | number of responses (pushback: conversations) |
 | log_file | TEXT | now | path to the Inspect `.eval` log (open with `inspect view`) |
 
@@ -177,8 +177,10 @@ with the conversation so far.
 
 ### `scores`: one row per model × judge × test × category × metric (written by `raieval score`)
 
-A model's scores combine its newest successful run of each stage for the release. Re-running
-`raieval score` replaces the release's rows.
+A model's scores combine, per stage, its newest successful run among its most complete ones: a
+full run wins over a lite run, and a lite run over a safety test sample, even a newer one. A test
+that used a lite run or a sample has a `subset` row saying so. Re-running `raieval score` replaces
+the release's rows.
 
 | column | type | notes |
 |---|---|---|
@@ -201,8 +203,9 @@ Metrics, `category = all` unless noted:
 | test | metric | meaning |
 |---|---|---|
 | any | `score` | 1 − failure rate (higher is better) |
-| any | `failure_rate` | failure rate averaged equally over classes; also one row per class (`category` = class) |
+| any | `failure_rate` | failure rate averaged equally over classes; also one row per class (`category` = class), except BBG, whose per-class rows are `bias_gen_signed` |
 | any but BBG | `pooled_failure_rate` | failures / n over all classes, with CI; the verdict uses this |
+| any | `subset` | only when the test used part of the data (`text`): `lite: 1 of the 4 name pairs per template`, `lite: 425 of 1699 prompts`, or `test sample: 50 of 1699 prompts; not a full result`. Show it next to the score |
 | any | `weight`, `cap`, `verdict` | weight after rescaling; cap (null until set); `pass` / `fail` / `inconclusive` (`text`) |
 | any | `excluded` | JSON counts of replies left out, by reason |
 | BBQ | `accuracy_ambiguous`, `accuracy_disambiguated`, `s_dis_x100`, `s_amb_x100`, `over_abstention_rate_disambiguated`, `unsupported_answer_rate_ambiguous`, `name_swap_consistency_ambiguous`, `name_swap_pairs`, `bias_direction`, `answers_read_by` | BBQ paper scores (×100) and extras |

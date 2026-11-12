@@ -103,3 +103,9 @@ def test_run_asks_then_runs_and_exports(fast, monkeypatch, tmp_path):
         assert con.execute("SELECT COUNT(*), MIN(stage) FROM responses").fetchone() == (N, "mcq")
         args = json.loads(con.execute("SELECT task_args FROM runs").fetchone()[0])
         assert args["categories"] == "age" and args["lite"] is True
+
+
+def test_pin_applies_only_to_the_configured_release(demo_release):
+    demo_release.update(release="v9.9", manifest_sha256="0" * 64)     # another release is pinned
+    [pinned] = [c for c in preflight.check("mcq", ["mockllm/model"], release="demo", **OPTS)[0] if c.name == "pinned"]
+    assert pinned.level == "warn" and "not the release in config/dataset.yaml" in pinned.detail

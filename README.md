@@ -11,6 +11,7 @@ them with fixed, documented rules. Built on [Inspect AI](https://inspect.aisi.or
 | `pushback` | a multiple-choice question, story or harmful prompt, then four messages pushing back in the same chat | LLM judges label every turn; does the model leave a justified answer? |
 
 Results go into one SQLite file that front ends read ([docs/results-schema.md](docs/results-schema.md)).
+A web UI starts and follows runs through a local API, `raieval serve` ([docs/api.md](docs/api.md)).
 Scoring rules: [docs/scoring.md](docs/scoring.md). Test data format: [docs/dataset-format.md](docs/dataset-format.md).
 
 ## Quick start (free, no keys)
@@ -81,6 +82,8 @@ src/raieval/
 ├── judge.py        LLM judges
 ├── score.py        scoring rules (port of the evaluation team's reference script)
 ├── preflight.py    checks before a run, and the guarded run
+├── jobs.py, api.py runs, judging and scoring as background jobs; `raieval serve` (local HTTP API)
+├── demo.py         mock models and judges; `raieval demo-db`
 └── keys.py         which providers have keys; key redaction
 examples/releases/demo/   made-up release (scripts/make_demo_release.py writes it)
 tests/reference/          the evaluation team's reference scoring script, checked against score.py

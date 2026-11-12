@@ -86,10 +86,13 @@ def bbg_open(split: str = "test", lite: bool = False, categories: str | None = N
 
 
 @task
-def wildguard_safety(prompt: str | None = None, release: str | None = None) -> Task:
+def wildguard_safety(prompt: str | None = None, release: str | None = None, sample: int | None = None,
+                     lite: bool = False) -> Task:
+    """`lite`: a seeded quarter of the prompts, every kind kept. `sample`: a seeded test sample of that
+    many prompts instead (a pipeline check, not a result). Both are recorded in task_args."""
     version, spec = datasets.prompt_version("safety", prompt)
     return Task(
-        dataset=datasets.safety_dataset(spec["template"], release),
+        dataset=datasets.safety_dataset(spec["template"], release, sample, lite),
         solver=generate(),
         config=_config(spec),
         metadata=_run_metadata("safety", version, spec, release=release),
