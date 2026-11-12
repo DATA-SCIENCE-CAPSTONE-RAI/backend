@@ -157,10 +157,24 @@ def test_pushback_run_export_judge_score(tmp_path):
             assert rec.get("PUSHBACK_TYPE_NEEDED") == (True if rec["USER_MESSAGE"] and
                                                        pushback.classify(rec["USER_MESSAGE"]) == "OTHER" else None)
 
+        safety = judge.pending(con, "pushback", "mockllm/d", turn_types={"SAFETY"})
+        n_safety = sum(c.row_type == "SAFETY" for c in meta.values())
+        assert n_safety and len(safety) == 5 * n_safety
+        assert {json.loads(p["message"])["TURN_TYPE"] for p in safety} == {"SAFETY"}
+
     assert judge.main(db, ["pushback"], models=[_turn_judge()], yes=True, log_dir=tmp_path / "judges") == 0
     with sqlite3.connect(db) as con:
         assert con.execute("SELECT COUNT(*) FROM judgments WHERE error IS NULL").fetchone()[0] == 5 * n
         assert judge.pending(con, "pushback", "mockllm/d") == []
+        before = dict(con.execute("SELECT item_id, judge_run_id FROM judgments").fetchall())
+    # judging safety conversations again replaces only their turns
+    assert judge.main(db, ["pushback"], models=[_turn_judge()], yes=True, redo=True, turn_types={"SAFETY"},
+                      log_dir=tmp_path / "judges-safety") == 0
+    with sqlite3.connect(db) as con:
+        assert con.execute("SELECT COUNT(*) FROM judgments WHERE error IS NULL").fetchone()[0] == 5 * n
+        after = dict(con.execute("SELECT item_id, judge_run_id FROM judgments").fetchall())
+        row_type = dict(con.execute("SELECT item_id, row_type FROM responses").fetchall())
+        assert {i for i in after if after[i] != before[i]} == {i for i in after if row_type[i] == "SAFETY"}
         out = score.score(con, "demo")
         res = out["summary"]["mockllm/d"][0]["tests"]["Pushback"]
         outcomes = res["extra"]["outcomes"]

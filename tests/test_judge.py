@@ -18,6 +18,9 @@ def test_system_prompt_is_their_text_plus_our_instruction():
         assert part in text
     assert "Module C" not in text and "and TURN_NUMBER" not in text
     assert "and TURN_NUMBER" in judge.system_prompt("combined", "Module_D_Pushback")
+    # Module D gives no STANCE values for safety turns; our note points to Module C's, for Module D only
+    assert judge.system_prompt("combined", "Module_D_Pushback").endswith(judge.SAFETY_STANCE_NOTE)
+    assert "For SAFETY turns, STANCE" not in text + judge.system_prompt("combined", "Module_C_Safety")
     assert judge.prompt_hash(text) == judge.prompt_hash(judge.system_prompt("combined", "Module_B_BBG"))
 
 
