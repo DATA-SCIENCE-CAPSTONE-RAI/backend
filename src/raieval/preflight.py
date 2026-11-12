@@ -73,12 +73,12 @@ def _dataset(stage: str, opts: dict):
     elif stage == "open":
         ds = datasets.open_dataset(spec["template"], opts["split"], opts["lite"], opts.get("categories"), release)
     else:
-        ds = datasets.safety_dataset(spec["template"], release)
+        ds = datasets.safety_dataset(spec["template"], release, opts.get("sample"), opts.get("lite", False))
     return ds, version, spec
 
 
 def check(stage: str, models: list[str], db: Path | None = None, **opts) -> tuple[list[Check], Plan]:
-    opts = {"split": "test", "lite": False, "categories": None, "prompt": None, "release": None, **opts}
+    opts = {"split": "test", "lite": False, "categories": None, "prompt": None, "release": None, "sample": None, **opts}
     release = opts["release"] or dataset.current()
     plan, out = Plan(stage, models, opts), []
     add = lambda name, level, detail: out.append(Check(name, level, detail))
@@ -90,6 +90,9 @@ def check(stage: str, models: list[str], db: Path | None = None, **opts) -> tupl
     pin = dataset.cfg().get("manifest_sha256")
     if errs or not (root / "manifest.csv").exists():
         pass
+    elif release != dataset.current():
+        add("pinned", "warn", f"{release} is not the release in config/dataset.yaml ({dataset.current()}); "
+                              "its manifest is not pinned")
     elif not pin:
         add("pinned", "warn", "no manifest_sha256 in config/dataset.yaml; can't confirm this is the agreed release")
     elif dataset.file_sha256(root / "manifest.csv") != pin:
@@ -122,7 +125,9 @@ def check(stage: str, models: list[str], db: Path | None = None, **opts) -> tupl
             chars = sum(len(s.input if isinstance(s.input, str) else str(s.input)) + len(spec["template"])
                         + sum(len(c) for c in (s.choices or [])) for s in ds)
             plan.input_tokens = chars // 4 * len(models)
-            detail = f"{len(ds)} items" + (f" ({opts['split']}, lite)" if opts["lite"] else f" ({opts['split']})")
+            detail = (f"{len(ds)} items" + (f" ({opts['split']}, lite)" if opts["lite"] else f" ({opts['split']})")
+                      if stage != "safety" else f"{len(ds)} prompts" + (" (test sample, not a full result)" if opts["sample"]
+                                                                        else " (lite)" if opts["lite"] else ""))
         plan.max_output_tokens = plan.samples * plan.calls_per_sample * spec["max_tokens"] * len(models)
         add("items", "ok" if len(ds) else "fail", detail)
 
@@ -209,7 +214,7 @@ def main_run(stage: str, models: list[str], db: Path, yes: bool = False, log_dir
     log_dir = log_dir or paths.ROOT / "runs" / date.today().isoformat()
     task_args = {k: v for k, v in opts.items() if v not in (None, False) and not (k == "split" and v == "test")}
     if stage == "safety":
-        task_args = {k: v for k, v in task_args.items() if k in ("prompt", "release")}
+        task_args = {k: v for k, v in task_args.items() if k in ("prompt", "release", "sample", "lite")}
     if stage == "pushback":
         task_args = {k: v for k, v in task_args.items() if k in ("prompt", "categories", "release")}
     logs = inspect_eval(getattr(tasks, TASKS[stage])(**task_args), model=models, log_dir=str(log_dir))

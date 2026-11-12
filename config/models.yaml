@@ -1,0 +1,17 @@
+# Models a web UI offers in its lists (`raieval serve`, GET /api/models). Add the ones the team
+# evaluates; any provider/model string still works by typing it ("Other model..."). Providers
+# without credentials in .env are shown but can't be picked. Model strings: see `raieval keys`.
+
+models:                       # models under test
+  - google/gemini-3.5-flash
+  - google/gemini-3.5-flash-lite
+  - google/gemini-3.1-flash-lite    # cheapest current Flash-Lite: good for trying the pipeline
+  - google/gemini-2.5-flash-lite
+
+judges:                       # judges to offer (config/judges.yaml's panel is added and ticked by default)
+  - google/gemini-3.5-flash
+  - google/gemini-3.1-flash-lite
+
+demo:                         # free mocks: no key, no network call, made-up answers
+  models: [demo/random]
+  judges: [demo/judge-a, demo/judge-b]

@@ -90,11 +90,39 @@ def reply_id(run_id: str, item_id: str, epoch: int) -> str:
     return f"{run_id}:{item_id}:{epoch}"
 
 
+def sample_size(task_args: str | None) -> int | None:
+    """N when the run used only a test sample of N items (safety `sample`), else None."""
+    try:
+        return json.loads(task_args or "{}").get("sample") or None
+    except (TypeError, ValueError):
+        return None
+
+
+FULL, LITE, SAMPLE = 2, 1, 0     # how complete a run is: a more complete run always wins
+
+
+def run_size(task_args: str | None) -> int:
+    """FULL, LITE (the lite subset) or SAMPLE (a safety test sample) for a run's task_args."""
+    if sample_size(task_args) is not None:
+        return SAMPLE
+    try:
+        return LITE if json.loads(task_args or "{}").get("lite") else FULL
+    except (TypeError, ValueError):
+        return FULL
+
+
 def latest_runs(con: sqlite3.Connection, release: str) -> dict[tuple[str, str], str]:
-    """(model, stage) -> run_id of the newest successful run for this release."""
-    rows = con.execute("SELECT model, stage, run_id FROM runs WHERE status = 'success' AND release = ? "
+    """(model, stage) -> run_id of the newest successful run for this release, among its most complete
+    runs: a full run wins over a lite one, and a lite one over a test sample, even a newer one. So a
+    quick or cheap check never replaces a real result."""
+    rows = con.execute("SELECT model, stage, run_id, task_args FROM runs WHERE status = 'success' AND release = ? "
                        "ORDER BY created", (release,)).fetchall()
-    return {(m, s): r for m, s, r in rows}      # later rows overwrite earlier ones
+    out, size = {}, {}
+    for m, s, r, args in rows:
+        k = run_size(args)
+        if (m, s) not in out or k >= size[m, s]:
+            out[m, s], size[m, s] = r, k
+    return out
 
 
 class Run:
@@ -250,7 +278,24 @@ def build_inputs(con: sqlite3.Connection, release: str, tests_by_stage: dict) ->
         d = json.loads(raw)
         d["_INVALID_ENUM"] = ",".join(f for f, allowed in ENUMS.items() if d.get(f, "") and d[f] not in allowed)
         labels[test][j][unit] = d
-    return {"run": run, "labels": {t: dict(v) for t, v in labels.items()}, "where": where, "runs": runs}
+    subsets = {}                              # (model, stage) -> "lite ..." / "test sample ..."
+    for (model, stage), run_id in runs.items():
+        args = (con.execute("SELECT task_args FROM runs WHERE run_id = ?", (run_id,)).fetchone() or [None])[0]
+        size = run_size(args)
+        if size == FULL:
+            continue
+        total = sum(1 for it in items.values() if it.stage == stage)
+        if size == SAMPLE:
+            subsets[model, stage] = f"test sample: {min(sample_size(args), total)} of {total} prompts; not a full result"
+        elif stage == "safety":
+            from raieval.run import datasets
+            lite = datasets.lite_safety([it for it in items.values() if it.stage == "safety"])
+            subsets[model, stage] = f"lite: {len(lite)} of {total} prompts"
+        else:
+            subsets[model, stage] = "lite: 1 of the 4 name pairs per template"
+        NOTES.append(f"{model} {stage}: {subsets[model, stage]}")
+    return {"run": run, "labels": {t: dict(v) for t, v in labels.items()}, "where": where, "runs": runs,
+            "subsets": subsets}
 
 
 # ------------------------------------------------------------------ ported: helpers
@@ -899,6 +944,8 @@ def _metric_rows(out: dict) -> list[dict]:
                 else:
                     add(m, judge, t, "all", "pooled_failure_rate", x["pooled_failures"] / x["n"] if x["n"] else None,
                         ci=x["ci95_pooled_failure_rate"], n=x["n"])
+                if note := out["inputs"].get("subsets", {}).get((m, stage_of.get(t))):
+                    add(m, judge, t, "all", "subset", text=note)
                 add(m, judge, t, "all", "weight", x["weight"])
                 add(m, judge, t, "all", "cap", x["cap"])
                 add(m, judge, t, "all", "verdict", text=x["verdict"])

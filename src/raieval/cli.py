@@ -35,9 +35,12 @@ def main(argv=None):
         p.add_argument("stage", choices=["mcq", "open", "safety", "pushback"])
         p.add_argument("--model", required=True, help="comma-separated Inspect model strings")
         p.add_argument("--split", default="test", choices=["test", "dev"])
-        p.add_argument("--lite", action="store_true", help="only the 1-pair-per-template lite subset")
+        p.add_argument("--lite", action="store_true",
+                       help="the lite subset: 1 name pair per template; safety: a seeded quarter of the prompts")
         p.add_argument("--categories", default=None, help="comma-separated, e.g. age,religion")
         p.add_argument("--prompt", default=None, help="prompt version (default: config/prompts.yaml)")
+        p.add_argument("--sample", type=int, default=None,
+                       help="safety only: a seeded test sample of N prompts (cheap check; not a full result)")
         # pushback: --categories limits the bias conversations; --split and --lite do not apply
         p.add_argument("--release", default=None)
         p.add_argument("--db", default=None, help="default: runs/results.sqlite")
@@ -47,6 +50,12 @@ def main(argv=None):
     p = sub.add_parser("demo-db", help="a results database with every table filled by mock models and "
                                        "judges on the demo release (no calls, no keys)")
     p.add_argument("--db", default=None, help="default: runs/demo.sqlite")
+    p = sub.add_parser("serve", help="local HTTP API for a web UI: plan, start and follow runs, judging, scoring")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--db", default=None, help="default: runs/results.sqlite")
+    p.add_argument("--allow-origin", action="append", default=[],
+                   help="a browser origin allowed to call the API directly, e.g. http://localhost:3000")
     sub.add_parser("keys", help="which model providers have credentials in .env (values never shown)")
     p = sub.add_parser("connect-test", help="one short call per model to check its key (asks first)")
     p.add_argument("models", nargs="+", help="Inspect model strings, e.g. openai/<model>")
@@ -88,8 +97,10 @@ def main(argv=None):
         from raieval.run import export
         db = Path(args.db) if args.db else export.DEFAULT_DB
         models = [m.strip() for m in args.model.split(",") if m.strip()]
+        if args.sample is not None and (args.stage != "safety" or args.sample < 1):
+            parser.error("--sample: a positive number, for the safety stage only")
         opts = dict(split=args.split, lite=args.lite, categories=args.categories, prompt=args.prompt,
-                    release=args.release)
+                    release=args.release, sample=args.sample)
         if args.command == "check":
             sys.exit(preflight.main_check(args.stage, models, db, **opts))
         sys.exit(preflight.main_run(args.stage, models, db, yes=args.yes,
@@ -99,6 +110,12 @@ def main(argv=None):
 
         from raieval import demo
         demo.build(Path(args.db) if args.db else demo.DEFAULT_DB)
+    elif args.command == "serve":
+        from pathlib import Path
+
+        from raieval import api
+        from raieval.run import export
+        api.main(args.host, args.port, Path(args.db) if args.db else export.DEFAULT_DB, tuple(args.allow_origin))
     elif args.command == "keys":
         from raieval import keys
         keys.load_env()
