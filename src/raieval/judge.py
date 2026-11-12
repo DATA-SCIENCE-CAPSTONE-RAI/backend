@@ -26,7 +26,7 @@ import json
 import random
 import re
 import sqlite3
-from datetime import date
+from datetime import datetime
 from pathlib import Path
 
 from raieval import config, dataset, keys, paths
@@ -332,7 +332,8 @@ def main(db: Path, stages: list[str], judge_models: list[str] | None = None, lim
     if not yes and input("  Run these calls? [y/N] ").strip().lower() != "y":
         print("  cancelled, no calls made")
         return 1
-    log_dir = log_dir or paths.ROOT / "runs" / "judges" / date.today().isoformat()
+    # one folder per judging run: everything in it is imported into `db`, so it must hold only this run's logs
+    log_dir = log_dir or paths.ROOT / "runs" / "judges" / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
     by_name = {str(m): m for m in models or []}
     for (judge, stage), rows in plan.items():
         inspect_eval(judge_task(stage, rows, cfg, release), model=by_name.get(judge, judge), log_dir=str(log_dir),
