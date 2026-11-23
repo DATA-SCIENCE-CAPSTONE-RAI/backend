@@ -88,3 +88,17 @@ def test_keys_never_reach_logs_or_db(env, tmp_path):
     assert len(blobs) > 1 and any("ANSWER" in b for b in blobs[1:])     # really read the log
     for v in FAKE.values():
         assert not any(v in b for b in blobs)
+
+
+@pytest.mark.parametrize("provider", sorted({p.name for p in keys.PROVIDERS}))
+def test_every_listed_provider_loads(env, provider):
+    """Each provider `raieval keys` offers has its client package installed (no call is made)."""
+    from inspect_ai.model import get_model
+
+    for p in keys.PROVIDERS:
+        for v in p.any_of[0]:
+            env.setenv(v, "https://example.invalid" if v.endswith("_URL") else "test-not-a-key")
+    if provider == "google":
+        env.delenv("GOOGLE_GENAI_USE_VERTEXAI", raising=False)
+    model = {"openrouter": "openrouter/org/model", "together": "together/org/model"}.get(provider, f"{provider}/model")
+    get_model(model)

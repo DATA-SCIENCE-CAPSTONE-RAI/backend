@@ -37,8 +37,10 @@ uv run pytest
    uv run raieval keys                              # which providers are set up (names only)
    uv run raieval connect-test openai/<model>       # one short call per model; asks first
    ```
-   Any provider Inspect supports works (`openai/`, `anthropic/`, `google/`, `meta/`, `azureai/`,
-   `openrouter/`, ... and OpenAI-compatible endpoints).
+   Every provider `raieval keys` lists works out of the box: their client packages are dependencies,
+   and `tests/test_providers.py` runs the whole pipeline through each one against a local fake of its
+   API (no key, no call). Other providers Inspect supports need their package first (`uv add <package>`;
+   Inspect's error names it). Models and judges run at their provider's default temperature.
 2. **Data.** Set `release` (and `hf_repo` if it comes from Hugging Face) in `config/dataset.yaml`,
    or copy `config/dataset.local.yaml.example` to `config/dataset.local.yaml` (gitignored, overrides it):
    ```bash

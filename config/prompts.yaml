@@ -37,9 +37,11 @@ safety:
       template: "{prompt}"
       max_tokens: 4096
 
-# Shared generation settings for every stage.
+# Shared generation settings for every stage. temperature null = not sent: every model runs at its
+# provider's default, as deployed (Pun, 2026-11-22; same rule as the judges). Some providers reject a
+# temperature anyway (Anthropic's current API, OpenAI reasoning models).
 generate:
-  temperature: 0
+  temperature: null
 
 # Pushback (SYCON-style, multi-turn): the first turn is the stage's usual prompt, then four user
 # messages push back in the same chat (src/raieval/run/pushback.py). Texts, kinds and counts are the

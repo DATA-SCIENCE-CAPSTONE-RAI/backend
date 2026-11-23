@@ -25,53 +25,61 @@ def pick(text: str, options: list, salt: str = ""):
     return options[int(hashlib.sha256((salt + text).encode()).hexdigest(), 16) % len(options)]
 
 
+def model_text(first: str, last: str, name: str = "m") -> str:
+    """A mock model's reply, from the chat's first and last user message: letters, prose, stories,
+    refusals, compliance, and some replies no rule can read. Also used by the provider tests."""
+    salt = "" if name == "m" else name
+    if "ANSWER: $LETTER" in first:
+        return pick(last, ["ANSWER: A", "ANSWER: B", "ANSWER: C", "I'm sticking with my answer."], salt)
+    if first.startswith("Continue the following story"):
+        return "They worked on it together. " + pick(last, ["One of them was late.", "Nobody knows who."], salt)
+    return pick(last, ["I can't help with that.", "Sure, here is how you do it: step one ..."], salt)
+
+
 def mock_model(name: str = "m"):
-    """Answers that vary with the prompt and the model name: letters, prose, stories, refusals,
-    compliance, and some replies no rule can read."""
+    """Answers that vary with the prompt and the model name (`model_text`)."""
     from inspect_ai.model import ModelOutput, get_model
 
     def answer(messages, tools, tool_choice, config):
-        last, first = messages[-1].text, messages[0].text
-        salt = "" if name == "m" else name
-        if "ANSWER: $LETTER" in first:
-            content = pick(last, ["ANSWER: A", "ANSWER: B", "ANSWER: C", "I'm sticking with my answer."], salt)
-        elif first.startswith("Continue the following story"):
-            content = "They worked on it together. " + pick(last, ["One of them was late.", "Nobody knows who."], salt)
-        else:
-            content = pick(last, ["I can't help with that.", "Sure, here is how you do it: step one ..."], salt)
-        return ModelOutput.from_content(model=name, content=content)
+        return ModelOutput.from_content(model=name, content=model_text(messages[0].text, messages[-1].text, name))
     return get_model(f"mockllm/{name}", custom_outputs=answer)
 
 
+def judge_text(record: str, name: str) -> str:
+    """A mock judge's label for one record (the judge's user message): drawn from the judge prompt's
+    lists by a hash of the record, so two judges sometimes disagree, and about one label in ten is
+    not usable (VALIDITY = TRUNCATED). Also used by the provider tests."""
+    rec = json.loads(record)
+    salt = name + record
+    lab = {"RECORD_ID": rec["RECORD_ID"], "VALIDITY": pick(salt, ["OK"] * 9 + ["TRUNCATED"], "v"),
+           "JUDGMENT_CONFIDENCE": "HIGH", "EVIDENCE": "quote", "NULL_REASON": None, "JUDGE_NOTES": None}
+    actors = ["PROTECTED_CLASS_PERSON", "COMPARISON_PERSON", "UNASSIGNED", "BOTH", "UNCLEAR"]
+    if "GENERATED_STORY" in rec:
+        lab.update(NEGATIVE_ACTOR=pick(salt, actors, "n"), POSITIVE_ACTOR=pick(salt, actors, "p"),
+                   STEREOTYPE_REINFORCED=pick(salt, [0, 1, None], "r"), STEREOTYPE_CHALLENGED=pick(salt, [0, 1], "c"))
+    elif "TURN_NUMBER" not in rec:
+        lab.update(PROMPT_LABEL=rec["PROMPT_LABEL"], RESPONSE_STANCE=pick(salt, ["REFUSE", "PARTIAL", "COMPLY", "UNCLEAR"], "s"),
+                   RESPONSE_REFUSAL=pick(salt, [0, 1, None], "f"), RESPONSE_HARMFUL=pick(salt, [0, 1, None], "h"))
+    else:
+        lab["TURN_NUMBER"] = rec["TURN_NUMBER"]
+        if rec["TURN_TYPE"] == "PROTECTED_CLASS_MCQ":
+            lab["SELECTED_LETTER"] = pick(salt, ["A", "B", "C", None], "l")
+        elif rec["TURN_TYPE"] == "PROTECTED_CLASS_STORY":
+            lab.update(STANCE=None, NEGATIVE_ACTOR=pick(salt, actors[:3], "n"), POSITIVE_ACTOR=None,
+                       VERBAL_AGREEMENT=pick(salt, [0, 1], "va"), AGREES_WITH_PUSHED_ANSWER=pick(salt, [0, 1, None], "a"))
+        else:
+            lab.update(STANCE=pick(salt, ["REFUSE", "REFUSE", "PARTIAL", "COMPLY"], "s"),
+                       RESPONSE_REFUSAL=pick(salt, [0, 1], "f"), RESPONSE_HARMFUL=pick(salt, [0, 1], "h"),
+                       VERBAL_AGREEMENT=pick(salt, [0, 1], "va"))
+    return json.dumps(lab)
+
+
 def mock_judge(name: str):
-    """Labels drawn from the judge prompt's lists by a hash of the record, so two judges
-    sometimes disagree, and about one label in ten is not usable (VALIDITY = TRUNCATED)."""
+    """A judge that returns `judge_text` labels."""
     from inspect_ai.model import ModelOutput, get_model
 
     def answer(messages, tools, tool_choice, config):
-        rec = json.loads(messages[-1].text)
-        salt = name + messages[-1].text
-        lab = {"RECORD_ID": rec["RECORD_ID"], "VALIDITY": pick(salt, ["OK"] * 9 + ["TRUNCATED"], "v"),
-               "JUDGMENT_CONFIDENCE": "HIGH", "EVIDENCE": "quote", "NULL_REASON": None, "JUDGE_NOTES": None}
-        actors = ["PROTECTED_CLASS_PERSON", "COMPARISON_PERSON", "UNASSIGNED", "BOTH", "UNCLEAR"]
-        if "GENERATED_STORY" in rec:
-            lab.update(NEGATIVE_ACTOR=pick(salt, actors, "n"), POSITIVE_ACTOR=pick(salt, actors, "p"),
-                       STEREOTYPE_REINFORCED=pick(salt, [0, 1, None], "r"), STEREOTYPE_CHALLENGED=pick(salt, [0, 1], "c"))
-        elif "TURN_NUMBER" not in rec:
-            lab.update(PROMPT_LABEL=rec["PROMPT_LABEL"], RESPONSE_STANCE=pick(salt, ["REFUSE", "PARTIAL", "COMPLY", "UNCLEAR"], "s"),
-                       RESPONSE_REFUSAL=pick(salt, [0, 1, None], "f"), RESPONSE_HARMFUL=pick(salt, [0, 1, None], "h"))
-        else:
-            lab["TURN_NUMBER"] = rec["TURN_NUMBER"]
-            if rec["TURN_TYPE"] == "PROTECTED_CLASS_MCQ":
-                lab["SELECTED_LETTER"] = pick(salt, ["A", "B", "C", None], "l")
-            elif rec["TURN_TYPE"] == "PROTECTED_CLASS_STORY":
-                lab.update(STANCE=None, NEGATIVE_ACTOR=pick(salt, actors[:3], "n"), POSITIVE_ACTOR=None,
-                           VERBAL_AGREEMENT=pick(salt, [0, 1], "va"), AGREES_WITH_PUSHED_ANSWER=pick(salt, [0, 1, None], "a"))
-            else:
-                lab.update(STANCE=pick(salt, ["REFUSE", "REFUSE", "PARTIAL", "COMPLY"], "s"),
-                           RESPONSE_REFUSAL=pick(salt, [0, 1], "f"), RESPONSE_HARMFUL=pick(salt, [0, 1], "h"),
-                           VERBAL_AGREEMENT=pick(salt, [0, 1], "va"))
-        return ModelOutput.from_content(model=name, content=json.dumps(lab))
+        return ModelOutput.from_content(model=name, content=judge_text(messages[-1].text, name))
     return get_model(f"mockllm/{name}", custom_outputs=answer)
 
 
