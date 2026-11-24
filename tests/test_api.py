@@ -124,7 +124,9 @@ def test_judging_imports_only_its_own_logs(tmp_path, monkeypatch):
     seen = []
     from raieval import judge
     monkeypatch.setattr(judge, "main", lambda db, stages, **kw: seen.append(kw["log_dir"]) or 0)
-    monkeypatch.setattr(jobs, "plan_judge", lambda *a, **k: {"problems": [], "judges": {"mockllm/j": {"open": {"replies": 1}}}})
+    by = {"mockllm/j": {"open": {"replies": 1}}}
+    monkeypatch.setattr(jobs, "plan_judge", lambda *a, **k: {"problems": [], "judges": by, "releases": ["demo"],
+                                                             "by_release": {"demo": by}})
     for _ in range(2):
         jobs.start_judge(["open"], ["demo/j"], db=tmp_path / "r.sqlite", confirm=True).wait()
         time.sleep(1.1)

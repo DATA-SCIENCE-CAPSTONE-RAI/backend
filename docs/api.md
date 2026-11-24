@@ -37,6 +37,10 @@ While it runs, `/docs` shows every endpoint with a form to try it.
 | GET | `/api/judges` | judge panel from config/judges.yaml, which have keys (`ready`), prompt version |
 | GET | `/api/models` | models and judges to offer in lists (config/models.yaml; judges.yaml's panel marked `default`), grouped by provider with `ready` (has a key); `demo/...` mocks are always ready |
 | GET | `/api/weights` | default test weights from config/scoring.yaml (shares summing to 1) |
+| GET | `/api/uploads` | saved uploads (newest first): `release`, `name`, `created`, `files`, `counts` |
+| GET | `/api/uploads/format` | the upload format: per kind (`scenarios`, `safety`) its columns, an example CSV and a title; `rules` |
+| POST | `/api/uploads/check` | `{"name", "files": [{"name", "text"}]}`: check CSV files without saving → `ok`, `errors` and `warnings` (`file`, `row`, `column`, `message`), `files`, `counts`, `examples`, `release` |
+| POST | `/api/uploads` | same body: check and save as release `upload-<name>` (201), or 400 with the reason |
 | POST | `/api/runs/plan` | checks and cost for a run (body below); no calls |
 | POST | `/api/runs` | start the run (same body + `"confirm": true`) → job |
 | POST | `/api/judge/plan` | replies each judge has not labelled yet, with tokens; no calls |
@@ -49,6 +53,7 @@ While it runs, `/docs` shows every endpoint with a form to try it.
 ```json
 {"model": "openai/gpt-4o-mini", "stages": ["mcq", "open", "safety", "pushback"], "lite": true,
  "split": "test", "categories": ["age"], "release": null, "safety_sample": null,
+ "dataset": true, "uploads": ["upload-my-prompts"],
  "weights": {"BBQ": 0.25, "BBG": 0.25, "Safety": 0.25, "Pushback": 0.25}, "confirm": false}
 ```
 
@@ -63,7 +68,13 @@ While it runs, `/docs` shows every endpoint with a form to try it.
   cheaply. It is marked "not a full result" in the scores, and a lite or full safety run always
   takes its place there.
 - `release`: null = the release in config/dataset.yaml.
-- `weights` are saved with the run (`runs.weights`); scores still use config/scoring.yaml.
+- `dataset` / `uploads`: run the release (the dataset), saved uploads, or both. Each upload is its own
+  release (`upload-<name>`), run whole (every class, every safety prompt; `lite` = the first name pair
+  of each scenario), and scored on its own. An upload's tests without prompts are skipped with a warning.
+  Plan steps and job progress for an upload are named `"<release> <stage>"`; the job's
+  `request.releases` lists every release the run used. Pass it as `releases` to judge and score them.
+- `weights` are saved with the run (`runs.weights`); the overall score uses them (the newest scored run
+  of the model in that release), else config/scoring.yaml.
 
 ### Plan (`/api/runs/plan`)
 
@@ -83,10 +94,12 @@ every keystroke.
 ### Judge body and plan
 
 ```json
-{"stages": ["open", "safety", "pushback"], "judges": null, "release": null, "limit": null, "confirm": false}
+{"stages": ["open", "safety", "pushback"], "judges": null, "release": null, "releases": null, "limit": null,
+ "confirm": false}
 ```
 
-`judges`: null = the panel in config/judges.yaml. The plan gives, per judge and stage, `replies`,
+`judges`: null = the panel in config/judges.yaml. `releases` (a list) overrides `release`; scoring takes
+the same `releases`. The plan gives, per judge and stage (summed over releases; `by_release` per release), `replies`,
 `input_tokens` and `max_output_tokens`, plus total `calls`, `problems` and `ready`.
 
 ### Job

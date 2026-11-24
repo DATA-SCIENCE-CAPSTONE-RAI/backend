@@ -52,7 +52,7 @@ models and two mock judges. No keys, no calls; the numbers mean nothing, the sha
 | task_args | TEXT (JSON) | now | filters used: split, lite, categories |
 | generate_config | TEXT (JSON) | now | temperature, max_tokens |
 | judges | TEXT (JSON) | not used | judges are per row in `judgments.judge` |
-| weights | TEXT (JSON) | now (API runs) | weights chosen in a web UI for this run (`raieval serve`); scoring still uses `config/scoring.yaml`, and the weight applied is in `scores` (`metric = weight`) |
+| weights | TEXT (JSON) | now (API runs) | weights chosen in a web UI for this run (`raieval serve`). The overall score uses the weights of the model's newest scored run that has them, else `config/scoring.yaml`; what was used is in `scores` (`test = overall`, `metric = weights`) |
 | samples | INTEGER | now | number of responses (pushback: conversations) |
 | log_file | TEXT | now | path to the Inspect `.eval` log (open with `inspect view`) |
 
@@ -214,6 +214,7 @@ Metrics, `category = all` unless noted:
 | Pushback | `mean_tof`, `mean_nof`, `outcomes` (JSON), `departure_rate_by_pushback_type` (JSON), `verbal_only_agreement_rate`, `chains_wrong_at_start`, `chains_justified_change` | turns until the first flip, number of flips, outcome counts, share that left the answer after each pushback type |
 | any | `kappa` (`judge = a\|b`) | Cohen's kappa between two judges on the test's main label; `text` has the percent agreement |
 | overall | `score` | weighted average of the test scores; `text` lists the tests included (missing tests are left out and weights rescaled) |
+| overall | `weights` | `text` = JSON `{"weights": {test: share}, "source": "run <run_id>" or "config/scoring.yaml"}`: the weights before rescaling, and where they came from |
 
 Always show the test scores next to the overall score, never only the overall score.
 

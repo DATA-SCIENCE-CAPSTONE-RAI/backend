@@ -90,6 +90,8 @@ def check(stage: str, models: list[str], db: Path | None = None, **opts) -> tupl
     pin = dataset.cfg().get("manifest_sha256")
     if errs or not (root / "manifest.csv").exists():
         pass
+    elif release.startswith("upload-"):
+        add("pinned", "ok", f"{release} is an upload: checked against its own manifest")
     elif release != dataset.current():
         add("pinned", "warn", f"{release} is not the release in config/dataset.yaml ({dataset.current()}); "
                               "its manifest is not pinned")
