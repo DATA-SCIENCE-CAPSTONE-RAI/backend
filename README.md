@@ -78,6 +78,7 @@ uv run pytest
 src/raieval/
 ├── cli.py          raieval <command>
 ├── dataset.py      releases: load, verify, fetch (Hugging Face), gated safety prompts
+├── upload.py       users' own prompts (CSV) checked and saved as a release `upload-<name>`
 ├── schema.py       the item schema
 ├── run/            Inspect tasks, pushback conversations (pushback.py), answer reader (parse.py),
 │                   logs -> SQLite (export.py)

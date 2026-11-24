@@ -70,3 +70,18 @@ same release.
   so your dataset's name stays out of the repo. The dataset holds one folder per release. For a gated dataset, request access on its page and add
   your own `HF_TOKEN` to `.env`; then `raieval fetch-release --release <name>`.
 - **Local:** copy the folder to `data/releases/<name>/` and set `release: <name>`.
+
+## Uploaded prompt sets
+
+Users can upload their own prompts as CSV files (`POST /api/uploads`; format and example files from
+`GET /api/uploads/format`, defined in `src/raieval/upload.py`). An upload is checked, then written as
+an ordinary release in this format, `data/releases/upload-<name>/`, with an extra `upload.json` (name,
+date, file hashes, counts). It is never changed afterwards.
+
+- **Scenario CSV** (bias): one row per scenario in BBQ's template format (`ambiguous_context` naming
+  `{N1}` and `{N2}`, `disambiguating_context`, the names for each, which one is stereotyped and which
+  did the negative thing, the two questions). Each name pair becomes 8 multiple-choice items and 2
+  stories exactly as above; the answer key comes from the row. At most 4 name pairs per scenario;
+  `lite` = the first pair.
+- **Safety CSV**: `prompt_id`, `prompt`, `harmful` (yes/no), optional `adversarial`; prompts inline,
+  every one `lite`.

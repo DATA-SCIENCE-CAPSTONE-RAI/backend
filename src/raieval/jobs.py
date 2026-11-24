@@ -34,7 +34,7 @@ from pathlib import Path
 
 from inspect_ai.hooks import Hooks, SampleEnd, hooks
 
-from raieval import config, dataset, keys, preflight
+from raieval import config, dataset, keys, preflight, upload
 from raieval.run.export import DEFAULT_DB
 
 STAGES = ("mcq", "open", "safety", "pushback")
@@ -100,7 +100,7 @@ def sizes(release: str | None = None, split: str = "test") -> dict:
         bias = [c for c in chains if c.row_type != "SAFETY"]
         classes = {c.item.category for c in bias}
         out["pushback"] = {"per_class": len(bias) // max(1, len(classes)), "safety": len(chains) - len(bias),
-                           "turns": 1 + len(chains[0].pushes) if chains else 5}
+                           "turns": 1 + len(chains[0].pushes) if chains else 5, "chains": len(chains)}
         _sizes_cache[key] = out
     return _sizes_cache[key]
 
@@ -158,18 +158,54 @@ class RunRequest:
     lite: bool = True
     categories: tuple[str, ...] = ()          # empty = all (pushback: limits the bias conversations)
     release: str | None = None                # default: config/dataset.yaml
-    weights: dict[str, float] | None = None   # recorded with the run; scoring uses config/scoring.yaml
+    weights: dict[str, float] | None = None   # saved with the run; the overall score uses them (score.py)
     safety_sample: int | None = None          # safety: a seeded test sample of N prompts, not a full result
     db: Path = DEFAULT_DB
+    dataset: bool = True                      # run the release above (the dataset)
+    uploads: tuple[str, ...] = ()             # uploaded prompt sets (upload-<name> releases) to run too
 
 
-def _options(req: RunRequest, stage: str) -> dict:
+def _options(req: RunRequest, stage: str, release: str | None = None) -> dict:
+    """Task options for one stage of one release. An upload runs whole: every class, no safety sample."""
+    if upload.is_upload(release):
+        if stage == "safety":
+            return {"release": release, "lite": req.lite}
+        if stage == "pushback":
+            return {"release": release}
+        return {"split": "test", "lite": req.lite, "release": release}
     cats = ",".join(req.categories) or None
     if stage == "safety":
         return {"release": req.release, "sample": req.safety_sample, "lite": req.lite}
     if stage == "pushback":
         return {"categories": cats, "release": req.release}
     return {"split": req.split, "lite": req.lite, "categories": cats, "release": req.release}
+
+
+def release_stages(release: str) -> list[str]:
+    """The stages a release has items for (an upload may hold only scenarios or only safety prompts)."""
+    have = sizes(release)
+    out = [s for s in ("mcq", "open") if sum(c["full"] for c in have[s].values())]
+    if have["safety"]["full"]:
+        out.append("safety")
+    if have["pushback"]["chains"]:
+        out.append("pushback")
+    return out
+
+
+def targets(req: RunRequest) -> list[tuple[str | None, str]]:
+    """(release, stage) for every Inspect run, in order: the dataset's stages, then each upload's.
+    An upload's stages without items are left out (plan_run says so)."""
+    out = [(req.release, s) for s in req.stages] if req.dataset else []
+    for name in req.uploads:
+        if upload.info(name):
+            have = release_stages(name)
+            out += [(name, s) for s in req.stages if s in have]
+    return out
+
+
+def step_name(release: str | None, stage: str) -> str:
+    """How a step is named in plans and job progress: the stage, prefixed by the upload's release."""
+    return f"{release} {stage}" if upload.is_upload(release) else stage
 
 
 def _basic_problems(req: RunRequest) -> list[str]:
@@ -186,6 +222,10 @@ def _basic_problems(req: RunRequest) -> list[str]:
         out += weight_problems(req.weights)
     if req.safety_sample is not None and req.safety_sample < 1:
         out.append("A safety test sample needs at least 1 prompt.")
+    if not req.dataset and not req.uploads:
+        out.append("Pick the dataset, an upload, or both.")
+    if missing := [u for u in req.uploads if not upload.info(u)]:
+        out.append(f"No saved upload named {', '.join(missing)}.")
     return out
 
 
@@ -201,21 +241,27 @@ def plan_run(req: RunRequest) -> dict:
         problems.append(f"Another job is running ({job.kind}). One job runs at a time.")
     out = {"stages": {}, "problems": problems, "warnings": []}
     if not _basic_problems(req):
-        for stage in req.stages:
-            checks, p = preflight.check(stage, [_checked(req.model)], req.db, **_options(req, stage))
-            out["stages"][stage] = {
+        for release, stage in targets(req):
+            name = step_name(release, stage)
+            checks, p = preflight.check(stage, [_checked(req.model)], req.db, **_options(req, stage, release))
+            out["stages"][name] = {
+                "stage": stage, "release": release or dataset.current(), "upload": upload.is_upload(release),
                 "items": p.samples, "calls": p.calls, "calls_per_item": p.calls_per_sample,
                 "input_tokens": p.input_tokens, "max_output_tokens": p.max_output_tokens,
                 "expected_output_tokens": p.expected_output_tokens,
                 "checks": [{"name": c.name, "level": c.level, "detail": keys.redact(c.detail)} for c in checks]}
             for c in checks:
                 if c.level in ("fail", "warn"):
-                    (problems if c.level == "fail" else out["warnings"]).append(f"{stage}: {c.detail}")
-    if req.safety_sample and "safety" in req.stages:
+                    (problems if c.level == "fail" else out["warnings"]).append(f"{name}: {c.detail}")
+        for name in req.uploads:
+            if upload.info(name) and (skipped := [s for s in req.stages if s not in release_stages(name)]):
+                out["warnings"].append(f"{name} has no prompts for {', '.join(skipped)}; those tests run on the "
+                                       "dataset only.")
+        if not out["stages"]:
+            problems.append("Nothing to run: the chosen uploads have no prompts for the chosen tests.")
+    if req.dataset and req.safety_sample and "safety" in req.stages:
         out["warnings"].append(f"Safety uses a test sample of {req.safety_sample} prompts: a check of the safety "
                                "path, not a full result. A full safety run always replaces it in the scores.")
-    if req.weights is not None and req.weights != default_weights():
-        out["warnings"].append("Weights are saved with the run; scores still use the weights in config/scoring.yaml.")
     out["ready"] = not problems
     return out
 
@@ -336,24 +382,27 @@ def start_run(req: RunRequest, confirm: bool = False) -> Job:
         job.log_dir = str(log_dir)
         model = demo.mock_model(req.model[len(DEMO):]) if req.model.startswith(DEMO) else req.model
         try:
-            for stage in req.stages:
-                job.step = stage
-                task = getattr(tasks, preflight.TASKS[stage])(**{k: v for k, v in _options(req, stage).items()
+            for release, stage in targets(req):
+                job.step = step_name(release, stage)
+                task = getattr(tasks, preflight.TASKS[stage])(**{k: v for k, v in _options(req, stage, release).items()
                                                                  if v not in (None, False)})
                 [log] = inspect_eval(task, model=model, log_dir=str(log_dir), display="none",
                                      metadata={"weights": req.weights} if req.weights else None)
                 job.run_ids.append(log.eval.eval_id)
                 if log.status != "success":
-                    raise RuntimeError(f"{stage}: run {log.status}" + (f": {log.error.message}" if log.error else ""))
+                    raise RuntimeError(f"{job.step}: run {log.status}" + (f": {log.error.message}" if log.error else ""))
         finally:
             if job.run_ids:                          # export what ran, so a failed run shows up too
                 export.export(log_dir, req.db)
 
+    steps = targets(req)
+    releases = list(dict.fromkeys(r or dataset.current() for r, _ in steps))
     request = {"model": req.model, "stages": list(req.stages), "split": req.split, "lite": req.lite,
                "categories": list(req.categories), "release": req.release or dataset.current(),
+               "dataset": req.dataset, "uploads": list(req.uploads), "releases": releases,
                "weights": req.weights, "safety_sample": req.safety_sample}
     # progress counts finished samples: a pushback conversation is one sample (of 5 calls)
-    return _launch("run", request, {s: plan["stages"][s]["items"] for s in req.stages}, work)
+    return _launch("run", request, {step_name(r, s): plan["stages"][step_name(r, s)]["items"] for r, s in steps}, work)
 
 
 # ------------------------------------------------------------------ judging and scoring
@@ -362,12 +411,21 @@ def _judge_models(names: list[str]):
     return [demo.mock_judge(n[len(DEMO):]) if n.startswith(DEMO) else n for n in names]
 
 
-def plan_judge(stages: list[str], judges: list[str] | None = None, release: str | None = None,
+def _releases(release: str | list[str] | None) -> list[str]:
+    """One release, several (a run over the dataset and uploads), or None = config/dataset.yaml's."""
+    if isinstance(release, (list, tuple)):
+        return list(dict.fromkeys(r or dataset.current() for r in release)) or [dataset.current()]
+    return [release or dataset.current()]
+
+
+def plan_judge(stages: list[str], judges: list[str] | None = None, release: str | list[str] | None = None,
                db: Path = DEFAULT_DB, limit: int | None = None) -> dict:
-    """Replies each judge has not labelled yet, per stage, with token estimates (no calls)."""
+    """Replies each judge has not labelled yet, per stage (summed over the releases), with token
+    estimates (no calls). `by_release` has the same per release."""
     from raieval import judge
     keys.load_env()
     cfg = judge.load_config()
+    releases = _releases(release)
     problems = []
     if unknown := set(stages) - set(judge.STAGES):
         problems.append(f"Unknown stage(s): {', '.join(sorted(unknown))}; judges label {', '.join(judge.STAGES)}.")
@@ -379,18 +437,25 @@ def plan_judge(stages: list[str], judges: list[str] | None = None, release: str 
         problems.append(f"No credentials for {', '.join(skipped)} (see `raieval keys`).")
     if (job := active()) is not None:
         problems.append(f"Another job is running ({job.kind}). One job runs at a time.")
-    out = {"judges": {}, "problems": problems, "prompt_version": cfg["prompt_version"]}
+    out = {"judges": {}, "by_release": {}, "releases": releases, "problems": problems,
+           "prompt_version": cfg["prompt_version"]}
     if not db.exists():
         problems.append("No results database yet: run a model first.")
     elif not problems or all(p.startswith("Another job") for p in problems):
         with sqlite3.connect(db) as con:
-            for j in use:
-                for stage in stages:
-                    rows = judge.pending(con, stage, j, release)
-                    rows = rows[:limit] if limit else rows
-                    tin, tout = judge.estimate(rows, cfg, stage) if rows else (0, 0)
-                    out["judges"].setdefault(j, {})[stage] = {"replies": len(rows), "input_tokens": tin,
-                                                              "max_output_tokens": tout}
+            for rel in releases:
+                for j in use:
+                    for stage in stages:
+                        rows = judge.pending(con, stage, j, rel)
+                        rows = rows[:limit] if limit else rows
+                        tin, tout = judge.estimate(rows, cfg, stage) if rows else (0, 0)
+                        out["by_release"].setdefault(rel, {}).setdefault(j, {})[stage] = {
+                            "replies": len(rows), "input_tokens": tin, "max_output_tokens": tout}
+                        total = out["judges"].setdefault(j, {}).setdefault(
+                            stage, {"replies": 0, "input_tokens": 0, "max_output_tokens": 0})
+                        total["replies"] += len(rows)
+                        total["input_tokens"] += tin
+                        total["max_output_tokens"] += tout
     out["calls"] = sum(s["replies"] for j in out["judges"].values() for s in j.values())
     out["ready"] = not problems and out["calls"] > 0
     if not problems and not out["calls"]:
@@ -398,14 +463,22 @@ def plan_judge(stages: list[str], judges: list[str] | None = None, release: str 
     return out
 
 
-def start_judge(stages: list[str], judges: list[str] | None = None, release: str | None = None,
+def start_judge(stages: list[str], judges: list[str] | None = None, release: str | list[str] | None = None,
                 db: Path = DEFAULT_DB, limit: int | None = None, confirm: bool = False) -> Job:
     _need_confirm(confirm, "Judging")
     plan = plan_judge(stages, judges, release, db, limit)
     if plan["problems"]:
         raise ValueError(" ".join(plan["problems"]))
     from raieval import judge
-    totals = {f"{j} {s}": v["replies"] for j, by in plan["judges"].items() for s, v in by.items() if v["replies"]}
+    releases = plan["releases"]
+    many = len(releases) > 1
+
+    def step(rel: str, j: str, s: str) -> str:
+        return f"{rel} {j} {s}" if many else f"{j} {s}"
+
+    todo = [(rel, j, s) for rel in releases for j, by in plan["by_release"].get(rel, {}).items()
+            for s, v in by.items() if v["replies"]]
+    totals = {step(rel, j, s): plan["by_release"][rel][j][s]["replies"] for rel, j, s in todo}
     names = list(plan["judges"])
     by_name = {_checked(n): n for n in judges or names}
 
@@ -414,32 +487,31 @@ def start_judge(stages: list[str], judges: list[str] | None = None, release: str
         # pull other databases' judge runs into this one
         log_dir = db.parent / "judges" / datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%S")
         job.log_dir = str(log_dir)
-        for name in names:                     # one judge at a time, so progress knows which
-            original = by_name.get(name, name)
-            for stage in stages:
-                if not plan["judges"][name][stage]["replies"]:
-                    continue
-                job.step = f"{name} {stage}"
-                code = judge.main(db, [stage], limit=limit, yes=True, log_dir=log_dir,
-                                  models=_judge_models([original]), release=release)
-                if code:
-                    raise RuntimeError(f"judging {stage} with {name} failed")
+        for rel, name, stage in todo:          # one judge and stage at a time, so progress knows which
+            job.step = step(rel, name, stage)
+            code = judge.main(db, [stage], limit=limit, yes=True, log_dir=log_dir,
+                              models=_judge_models([by_name.get(name, name)]), release=rel)
+            if code:
+                raise RuntimeError(f"judging {stage} with {name}" + (f" ({rel})" if many else "") + " failed")
 
-    return _launch("judge", {"stages": stages, "judges": names, "release": release or dataset.current(),
+    return _launch("judge", {"stages": stages, "judges": names, "release": releases[0], "releases": releases,
                              "limit": limit}, totals, work)
 
 
-def start_score(release: str | None = None, db: Path = DEFAULT_DB) -> Job:
-    """`raieval score`: free (no model calls), so no confirmation."""
+def start_score(release: str | list[str] | None = None, db: Path = DEFAULT_DB) -> Job:
+    """`raieval score` for each release: free (no model calls), so no confirmation."""
     from raieval import score
     if (job := active()) is not None:            # report the conflict first, even before any results exist
         raise RuntimeError(f"Another job is running ({job.kind}). One job runs at a time.")
     if not db.exists():
         raise ValueError("No results database yet: run a model first.")
+    releases = _releases(release)
 
     def work(job: Job) -> None:
-        job.step = "score"
-        score.main(db, release)
-        job.done["score"] = 1
+        for rel in releases:
+            job.step = "score" if len(releases) == 1 else f"score {rel}"
+            score.main(db, rel)
+            job.done[job.step] = 1
 
-    return _launch("score", {"release": release or dataset.current()}, {"score": 1}, work)
+    totals = {"score": 1} if len(releases) == 1 else {f"score {r}": 1 for r in releases}
+    return _launch("score", {"release": releases[0], "releases": releases}, totals, work)

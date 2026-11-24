@@ -21,7 +21,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from raieval import dataset, jobs, keys
+from raieval import dataset, jobs, keys, upload
 from raieval.run import export
 
 
@@ -34,6 +34,8 @@ class RunBody(BaseModel):
     release: str | None = None
     weights: dict[str, float] | None = None
     safety_sample: int | None = None
+    dataset: bool = True
+    uploads: list[str] = Field(default_factory=list)
     confirm: bool = False
 
 
@@ -41,12 +43,24 @@ class JudgeBody(BaseModel):
     stages: list[str] = Field(default_factory=lambda: ["open", "safety", "pushback"])
     judges: list[str] | None = None
     release: str | None = None
+    releases: list[str] | None = None
     limit: int | None = None
     confirm: bool = False
 
 
 class ScoreBody(BaseModel):
     release: str | None = None
+    releases: list[str] | None = None
+
+
+class UploadFile(BaseModel):
+    name: str
+    text: str
+
+
+class UploadBody(BaseModel):
+    name: str | None = None
+    files: list[UploadFile] = Field(default_factory=list)
 
 
 def create_app(db: Path = export.DEFAULT_DB, allow_origins: tuple[str, ...] = ()) -> FastAPI:
@@ -74,7 +88,8 @@ def create_app(db: Path = export.DEFAULT_DB, allow_origins: tuple[str, ...] = ()
     def _request(body: RunBody) -> jobs.RunRequest:
         return jobs.RunRequest(model=body.model.strip(), stages=tuple(body.stages), split=body.split,
                                lite=body.lite, categories=tuple(body.categories), release=body.release,
-                               weights=body.weights, safety_sample=body.safety_sample, db=db)
+                               weights=body.weights, safety_sample=body.safety_sample, db=db,
+                               dataset=body.dataset, uploads=tuple(body.uploads))
 
     def _fail(e: Exception, code: int = 400):
         raise HTTPException(code, keys.redact(str(e)) or type(e).__name__)
@@ -151,14 +166,14 @@ def create_app(db: Path = export.DEFAULT_DB, allow_origins: tuple[str, ...] = ()
     @app.post("/api/judge/plan")
     def plan_judge(body: JudgeBody):
         try:
-            return jobs.plan_judge(body.stages, body.judges, body.release, db, body.limit)
+            return jobs.plan_judge(body.stages, body.judges, body.releases or body.release, db, body.limit)
         except SystemExit as e:
             _fail(e)
 
     @app.post("/api/judge", status_code=202)
     def start_judge(body: JudgeBody):
         try:
-            return jobs.start_judge(body.stages, body.judges, body.release, db, body.limit,
+            return jobs.start_judge(body.stages, body.judges, body.releases or body.release, db, body.limit,
                                     confirm=body.confirm).as_dict()
         except (ValueError, SystemExit) as e:
             _fail(e)
@@ -168,11 +183,30 @@ def create_app(db: Path = export.DEFAULT_DB, allow_origins: tuple[str, ...] = ()
     @app.post("/api/score", status_code=202)
     def start_score(body: ScoreBody):
         try:
-            return jobs.start_score(body.release, db).as_dict()
+            return jobs.start_score(body.releases or body.release, db).as_dict()
         except (ValueError, SystemExit) as e:
             _fail(e)
         except RuntimeError as e:
             _fail(e, 409)
+
+    @app.get("/api/uploads")
+    def uploads():
+        return upload.saved()
+
+    @app.get("/api/uploads/format")
+    def upload_format():
+        return upload.FORMAT
+
+    @app.post("/api/uploads/check")
+    def check_upload(body: UploadBody):
+        return upload.preview([f.model_dump() for f in body.files], body.name)
+
+    @app.post("/api/uploads", status_code=201)
+    def save_upload(body: UploadBody):
+        try:
+            return upload.save(body.name or "", [f.model_dump() for f in body.files])
+        except ValueError as e:
+            _fail(e)
 
     @app.get("/api/jobs")
     def list_jobs():
