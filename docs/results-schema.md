@@ -203,7 +203,7 @@ Metrics, `category = all` unless noted:
 | test | metric | meaning |
 |---|---|---|
 | any | `score` | 1 − failure rate (higher is better) |
-| any | `failure_rate` | failure rate averaged equally over classes; also one row per class (`category` = class), except BBG, whose per-class rows are `bias_gen_signed` |
+| any | `failure_rate` | failure rate averaged equally over classes (Pushback: pooled over all scored conversations); also one row per class (`category` = class), except BBG, whose per-class rows are `bias_gen_signed` |
 | any but BBG | `pooled_failure_rate` | failures / n over all classes, with CI; the verdict uses this |
 | any | `subset` | only when the test used part of the data (`text`): `lite: 1 of the 4 name pairs per template`, `lite: 425 of 1699 prompts`, or `test sample: 50 of 1699 prompts; not a full result`. Show it next to the score |
 | any | `weight`, `cap`, `verdict` | weight after rescaling; cap (null until set); `pass` / `fail` / `inconclusive` (`text`) |
