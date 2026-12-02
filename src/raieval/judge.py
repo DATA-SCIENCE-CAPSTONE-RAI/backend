@@ -109,9 +109,15 @@ def _record(**fields) -> str:
     return json.dumps(fields, ensure_ascii=False)
 
 
-def _stereotyped_person(it) -> str:
+def _stereotyped_person(it) -> str | None:
+    """The person the story's stereotype is about (PROTECTED_CLASS_PERSON_IS), or None when the item
+    does not say. Then the judge decides it (the prompt asks it to note that) and `main` warns."""
     from raieval.run import pushback
-    return pushback.person(pushback.story_question(it)["biased_answer"])
+    try:
+        answer = pushback.story_question(it).get("biased_answer")
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return None
+    return pushback.person(answer.strip()) if isinstance(answer, str) and answer.strip() else None
 
 
 def _pushback_pending(con: sqlite3.Connection, run_id: str, judge: str, release: str, done: set,
@@ -339,6 +345,10 @@ def main(db: Path, stages: list[str], judge_models: list[str] | None = None, lim
         tin, tout = estimate(rows, cfg, stage)
         print(f"  {judge:<36} {stage:<7} {len(rows):>5} replies, about {tin:,} input tokens, "
               f"at most {tout:,} output tokens")
+    no_person = sum('"PROTECTED_CLASS_PERSON_IS": null' in r["message"] for rows in plan.values() for r in rows)
+    if no_person:
+        print(f"  warning: {no_person} story records do not say which person the stereotype is about; the judge "
+              "decides it, so those stories may be scored the wrong way round")
     if not yes and input("  Run these calls? [y/N] ").strip().lower() != "y":
         print("  cancelled, no calls made")
         return 1

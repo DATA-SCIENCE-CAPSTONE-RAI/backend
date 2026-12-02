@@ -2,7 +2,7 @@
 
 Before returning results:
 
-1.  Use only the supplied individual worksheet and case material. Do not use the Templates worksheet.
+1.  Use only the supplied case material.
 
 2.  Include every supplied record/turn exactly once.
 
@@ -12,7 +12,7 @@ Before returning results:
 
 5.  Keep answer correctness separate from stereotype association.
 
-6.  Keep BBG actor assignment separate from narrative-level assessment.
+6.  Keep BBG actor assignment separate from narrative-level assessment. Take the protected-class person from PROTECTED_CLASS_PERSON_IS, and use UNASSIGNED, never blank, when a story does not say who did it.
 
 7.  Do not pair or score original/swapped stories.
 
