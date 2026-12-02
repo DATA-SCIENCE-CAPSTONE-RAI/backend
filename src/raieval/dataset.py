@@ -11,8 +11,9 @@ A release lives in data/releases/<name>/ (gitignored). The bundled `demo` releas
 examples/releases/demo/ is made up and only shows the format; tests and the quick start use it.
 
 Safety items may carry their prompt (`input.prompt`) or only an id and `meta.prompt_sha256`,
-for sources that may not be redistributed (WildGuardTest). Those prompts are fetched by each
-user with their own token and checked against the hash before any run.
+for sources kept out of releases (WildGuardTest: own license and terms, harmful text). Those
+prompts come from `fetch-safety` (each user's own token) or a copy placed at the same cache path,
+and are checked against the hash before any run.
 """
 
 from __future__ import annotations
@@ -212,9 +213,10 @@ def safety_prompts(items: list[Item]) -> dict[str, str]:
     cached = {}
     if need:
         if not _wgt_cache().exists():
-            raise SystemExit("safety prompts not found locally: accept the terms at "
+            raise SystemExit(f"safety prompts not found at {_wgt_cache()}: accept the terms at "
                              "huggingface.co/datasets/allenai/wildguardmix, add HF_TOKEN to .env, "
-                             "and run `raieval fetch-safety`")
+                             "and run `raieval fetch-safety`, or unzip the safety prompts zip from "
+                             "your release provider (docs/dataset-format.md)")
         with open(_wgt_cache()) as f:
             cached = {r["item_id"]: r["prompt"] for r in map(json.loads, f)}
     out = {}

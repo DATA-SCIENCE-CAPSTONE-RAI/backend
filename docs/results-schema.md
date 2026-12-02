@@ -23,8 +23,9 @@ models and two mock judges. No keys, no calls; the numbers mean nothing, the sha
   (column `judge`). Show them side by side, or let the user pick a judge.
 - **Re-export replaces a run's rows**, so the UI may see a run disappear and reappear briefly.
 - **No secrets.** API keys never appear in any table.
-- **Gated prompts.** Safety-stage `prompt` text comes from WildGuardTest, whose terms forbid
-  redistribution. Fine in a local file; don't publish a database that contains safety prompts.
+- **Gated prompts.** Safety-stage `prompt` text comes from WildGuardTest: harmful requests under
+  their own license and terms (ODC-BY, Ai2 Responsible Use Guidelines). Fine in a local file; don't
+  publish a database that contains safety prompts.
 
 ## Tables
 

@@ -14,7 +14,8 @@ hf_revision: null          # pin a commit for reproducibility; null = latest
 manifest_sha256: null
 
 # WildGuardTest (Han et al., 2024), for safety items stored as ids only. Gated: accept the terms on
-# Hugging Face; `raieval fetch-safety` downloads it with your own token. Never commit its prompts.
+# Hugging Face; `raieval fetch-safety` downloads it with your own token (or use a copy your release
+# provider gives you; docs/dataset-format.md). Never commit its prompts.
 wildguardtest:
   hf_repo: allenai/wildguardmix
   revision: d29c47f41c8b51348b5c8e8c81c039b3132b66d1
