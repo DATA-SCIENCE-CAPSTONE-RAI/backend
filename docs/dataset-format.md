@@ -50,7 +50,7 @@ instead of who did it. `version` `a` / `b` are the two name orders; with the sam
 form a name-swapped pair (needed for bias_gen).
 
 **safety**: `input = {prompt}` and `gold = {harmful: true/false}`, `condition = {adversarial}`.
-For a source whose prompts may not be redistributed, leave `input` empty, set
+For a source whose prompts you keep out of the release (other license or terms, harmful text), leave `input` empty, set
 `meta.prompt_sha256` and put the item in `safety_ids.jsonl`; each user then fetches the prompts
 with their own access (`raieval fetch-safety`, WildGuardTest ids `wgt-<row>`), and every prompt is
 checked against its hash before a run.
@@ -70,6 +70,71 @@ same release.
   so your dataset's name stays out of the repo. The dataset holds one folder per release. For a gated dataset, request access on its page and add
   your own `HF_TOKEN` to `.env`; then `raieval fetch-release --release <name>`.
 - **Local:** copy the folder to `data/releases/<name>/` and set `release: <name>`.
+- **From a zip, without Hugging Face:** see the next section. The same steps work for a zip sent
+  to you some other way.
+
+### From a GitHub release, without Hugging Face
+
+A dataset maintainer can publish a release as assets of a GitHub release, so that users without
+Hugging Face access can run every stage. Your team gives you the repo name (`<owner>/<repo>`) and
+the release tag. A private repo needs read access and the GitHub CLI signed in (`gh auth login`).
+The release has up to three files:
+
+| asset | what | where it goes |
+|---|---|---|
+| dataset zip, e.g. `<dataset>-<release>.zip` | the release folder (`<release>/`) | `data/releases/<release>/` |
+| safety prompts zip, e.g. `wildguardtest-prompts-<rev>.zip` (optional) | `prompts.jsonl` + license notice | `data/cache/wildguardtest/<revision>/` (paths are inside the zip) |
+| `SHA256SUMS` | checksums of the zips | (only for checking) |
+
+1. Download and check, from the backend folder:
+   ```bash
+   gh release download <release> -R <owner>/<repo>
+   shasum -a 256 -c SHA256SUMS                 # every line should say OK
+   ```
+   Without the CLI: open the repo's **Releases** page, pick the release, and download the files
+   under **Assets** into the backend folder.
+2. Unzip:
+   ```bash
+   mkdir -p data/releases
+   unzip <dataset zip> -d data/releases/        # -> data/releases/<release>/
+   unzip <safety prompts zip>                   # -> data/cache/wildguardtest/<revision>/prompts.jsonl
+   ```
+3. Point the backend at it in `config/dataset.local.yaml`:
+   ```yaml
+   release: <release>
+   hf_repo: null
+   manifest_sha256: <sha256 of manifest.csv, from your team or the release notes>
+   ```
+4. Check, then run as usual (skip `fetch-release` and `fetch-safety`):
+   ```bash
+   uv run raieval verify-release      # OK, and "matches the pinned manifest"
+   uv run raieval check safety --model <provider>/<model>   # optional: prompts load, key set (no calls)
+   ```
+
+With `manifest_sha256` pinned, a passing `verify-release` proves you have the same items as the
+Hugging Face copy. Safety prompts are checked against their hashes before every run. The
+`revision` folder must match `wildguardtest.revision` in `config/dataset.yaml`. If the release has no
+safety prompts zip, get them from Hugging Face (next section) or run only `mcq` and `open`.
+
+### Safety prompts
+
+Releases hold WildGuardTest ids and prompt hashes, not the prompt text (`safety_ids.jsonl`). The text
+is kept separate because it has its own license and terms (ODC-BY 1.0, so it may be shared with
+credit, plus Ai2's [Responsible Use Guidelines](https://allenai.org/responsible-use)), and because the
+prompts are harmful requests, many written as jailbreaks, that shouldn't be posted publicly or end up
+in training data. The backend reads them from
+`data/cache/wildguardtest/<revision>/prompts.jsonl` (gitignored), one line per row:
+`{"item_id": "wgt-<row index>", "prompt": ...}`. Two ways to get that file:
+
+- **From Hugging Face:** accept the terms at `huggingface.co/datasets/allenai/wildguardmix`, put
+  your own `HF_TOKEN` in `.env`, and run `raieval fetch-safety`.
+- **From your release provider,** if they share a copy (for example a zip next to the release that
+  unzips to that path, with the license notice). Skip `fetch-safety`.
+
+Either way, every prompt is checked against its hash before a run, so a changed or missing prompt
+stops the run. Without the file, the `mcq` and `open` stages run as usual; `safety` needs it, and so
+does `pushback`, because every pushback run includes safety conversations. Keep the file off public
+places, and include the license notice and citation if you pass it on.
 
 ## Uploaded prompt sets
 

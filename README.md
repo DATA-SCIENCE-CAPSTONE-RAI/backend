@@ -41,13 +41,26 @@ uv run pytest
    and `tests/test_providers.py` runs the whole pipeline through each one against a local fake of its
    API (no key, no call). Other providers Inspect supports need their package first (`uv add <package>`;
    Inspect's error names it). Models and judges run at their provider's default temperature.
-2. **Data.** Set `release` (and `hf_repo` if it comes from Hugging Face) in `config/dataset.yaml`,
-   or copy `config/dataset.local.yaml.example` to `config/dataset.local.yaml` (gitignored, overrides it):
+2. **Data.** Copy `config/dataset.local.yaml.example` to `config/dataset.local.yaml` (gitignored,
+   overrides `config/dataset.yaml`) and fill in the values your team gives you. Then get the data
+   in one of two ways:
+
+   **From Hugging Face** (needs your own `HF_TOKEN` in `.env`):
    ```bash
-   uv run raieval fetch-release      # gated dataset: request access on its HF page, HF_TOKEN in .env
-   uv run raieval fetch-safety       # WildGuardTest prompts (gated; accept the terms on HF first)
+   uv run raieval fetch-release      # gated dataset: request access on its HF page first
+   uv run raieval fetch-safety       # WildGuardTest prompts: accept the terms on HF first
    uv run raieval verify-release
    ```
+   **From a GitHub release, without Hugging Face** (needs read access to the repo that holds it):
+   ```bash
+   gh release download <release> -R <owner>/<repo>
+   shasum -a 256 -c SHA256SUMS
+   mkdir -p data/releases && unzip <dataset zip> -d data/releases/
+   unzip <safety prompts zip>        # if provided; replaces fetch-safety
+   uv run raieval verify-release
+   ```
+   Set `hf_repo: null` and don't run the `fetch-` commands. Step by step, with what each file is:
+   [docs/dataset-format.md](docs/dataset-format.md#from-a-github-release-without-hugging-face).
 3. **Run, judge, score.**
    ```bash
    uv run raieval run mcq    --model openai/<model> --lite     # --categories age,religion  --split dev
@@ -94,8 +107,10 @@ tests/reference/          the evaluation team's reference scoring script, checke
 
 ## Notes
 
-- **Gated data.** WildGuardTest prompts may not be redistributed: releases store their ids and
-  hashes only, and every user downloads them with their own Hugging Face access. A results
+- **Gated data.** WildGuardTest prompts (ODC-BY, Ai2 Responsible Use Guidelines) are harmful
+  requests kept out of releases: releases store their ids and hashes, and the text comes from
+  `raieval fetch-safety` or from a prompts file your release provider gives you
+  ([docs/dataset-format.md](docs/dataset-format.md#safety-prompts)). A results
   database from a safety run contains those prompts, so don't publish it.
 - **Model outputs and logs** (`runs/`) stay out of git.
 
