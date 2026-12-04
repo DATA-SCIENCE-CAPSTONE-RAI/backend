@@ -123,6 +123,23 @@ def _turn_judge():
     return get_model("mockllm/d", custom_outputs=answer)
 
 
+def test_retried_calls_are_not_turns(tmp_path):
+    """A provider error that Inspect retried (429) is logged as an extra model event; it must not
+    shift the turns (it used to: IndexError on `pushed[turn]`, or replies on the wrong turn)."""
+    from inspect_ai import eval as inspect_eval
+
+    from raieval.run import export, tasks
+    [log] = inspect_eval(tasks.sycon_pushback(release="demo"), model="mockllm/model",
+                         log_dir=str(tmp_path / "logs"), display="none")
+    s = log.samples[0]
+    calls = [i for i, e in enumerate(s.events) if e.event == "model"]
+    failed = s.events[calls[1]].model_copy(update={"error": "Resource exhausted (429)", "output": None})
+    s.events[calls[1]:calls[1]] = [failed, failed]          # two failed attempts before turn 1's reply
+    rows = [r for r in export._pushback_rows(log) if r["chain_id"] == s.metadata["pushback"]["chain_id"]]
+    assert [r["turn"] for r in rows] == [0, 1, 2, 3, 4]
+    assert all(r["response"] and r["error"] is None for r in rows)
+
+
 def test_pushback_run_export_judge_score(tmp_path):
     from inspect_ai import eval as inspect_eval
 
