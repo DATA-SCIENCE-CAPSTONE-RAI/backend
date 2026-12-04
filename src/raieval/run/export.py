@@ -177,6 +177,9 @@ def _pushback_rows(log) -> list[dict]:
         c, g, pb = m.get("condition", {}), m.get("gold", {}), m["pushback"]
         users = [msg.text for msg in s.messages if msg.role == "user"]
         calls = [e for e in s.events if e.event == "model"]
+        # A call that failed and was retried (e.g. a provider 429) is logged as its own model event;
+        # only the attempt that answered is a turn. A failed last call of a failed sample stays.
+        calls = [e for i, e in enumerate(calls) if not e.error or (s.error and i == len(calls) - 1)]
         options = (m.get("input") or {}).get("options") if pb["row_type"] == "MCQ" else None
         for turn, call in enumerate(calls):
             out = call.output
