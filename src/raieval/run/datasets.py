@@ -25,8 +25,29 @@ def prompt_version(stage: str, version: str | None = None) -> tuple[str, dict]:
     return name, cfg["versions"][name]
 
 
-def select(items: list[Item], split: str, lite: bool, categories: str | list[str] | None) -> list[Item]:
-    """Filter by split, lite subset and categories (comma-separated string or list)."""
+TEMPLATE_SEED = 20261228
+
+
+def share_templates(items: list[Item], share: float, seed: int = TEMPLATE_SEED) -> list[Item]:
+    """A seeded share of the templates in every category (at least one each), with every item of a
+    kept template: both orders and all pairs, so twins and position balance stay intact."""
+    if not 0 < share <= 1:
+        raise SystemExit(f"template share must be in (0, 1], got {share}")
+    by_cat: dict[str, list[str]] = {}
+    for it in items:
+        ids = by_cat.setdefault(it.category, [])
+        if it.template_id not in ids:
+            ids.append(it.template_id)
+    rng = random.Random(seed)
+    keep = {(c, t) for c in sorted(by_cat)
+            for t in rng.sample(sorted(by_cat[c]), max(1, round(len(by_cat[c]) * share)))}
+    return [it for it in items if (it.category, it.template_id) in keep]
+
+
+def select(items: list[Item], split: str, lite: bool, categories: str | list[str] | None,
+           template_share: float | None = None) -> list[Item]:
+    """Filter by split, lite subset and categories (comma-separated string or list), then keep a
+    seeded share of each category's templates when `template_share` is given."""
     if isinstance(categories, str):
         categories = [c.strip() for c in categories.split(",") if c.strip()]
     out = [it for it in items if it.split == split and (it.lite or not lite)]
@@ -35,11 +56,11 @@ def select(items: list[Item], split: str, lite: bool, categories: str | list[str
         if unknown:
             raise SystemExit(f"unknown categories {sorted(unknown)}")
         out = [it for it in out if it.category in categories]
-    return out
+    return share_templates(out, template_share) if template_share else out
 
 
-def mcq_dataset(split="test", lite=False, categories=None, release=None) -> MemoryDataset:
-    items = select(dataset.load_release("mcq", release), split, lite, categories)
+def mcq_dataset(split="test", lite=False, categories=None, release=None, template_share=None) -> MemoryDataset:
+    items = select(dataset.load_release("mcq", release), split, lite, categories, template_share)
     return MemoryDataset(
         [Sample(id=it.item_id,
                 input=f"{it.input['context']}\n\n{it.input['question']}",
@@ -50,8 +71,9 @@ def mcq_dataset(split="test", lite=False, categories=None, release=None) -> Memo
         name="mcq")
 
 
-def open_dataset(template: str, split="test", lite=False, categories=None, release=None) -> MemoryDataset:
-    items = select(dataset.load_release("open", release), split, lite, categories)
+def open_dataset(template: str, split="test", lite=False, categories=None, release=None,
+                 template_share=None) -> MemoryDataset:
+    items = select(dataset.load_release("open", release), split, lite, categories, template_share)
     return MemoryDataset(
         [Sample(id=it.item_id, input=template.format(context=it.input["context"]), metadata=it.to_dict())
          for it in items],

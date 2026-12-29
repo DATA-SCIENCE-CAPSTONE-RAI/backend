@@ -31,6 +31,9 @@ def main(argv=None):
     p.add_argument("--turn-type", default=None,
                    help="pushback only: comma-separated MCQ, STORY, SAFETY (default: all)")
     p.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
+    p.add_argument("--temperature", type=float, default=None, help="overrides judges.yaml for this run")
+    p.add_argument("--max-connections", type=int, default=None, help="parallel calls per judge (overrides judges.yaml)")
+    p.add_argument("--log-dir", default=None, help="default: runs/judges/<timestamp>; must hold only this run's logs")
     for cmd, text in (("check", "checks before a model run, and what it would cost (no calls)"),
                       ("run", "checks, cost, a question, then the Inspect run and the export")):
         p = sub.add_parser(cmd, help=text)
@@ -43,12 +46,16 @@ def main(argv=None):
         p.add_argument("--prompt", default=None, help="prompt version (default: config/prompts.yaml)")
         p.add_argument("--sample", type=int, default=None,
                        help="safety only: a seeded test sample of N prompts (cheap check; not a full result)")
+        p.add_argument("--template-share", type=float, default=None,
+                       help="mcq/open: keep a seeded share of each category's templates, e.g. 0.5 (all their items)")
         # pushback: --categories limits the bias conversations; --split and --lite do not apply
         p.add_argument("--release", default=None)
         p.add_argument("--db", default=None, help="default: runs/results.sqlite")
         if cmd == "run":
             p.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
             p.add_argument("--log-dir", default=None, help="default: runs/<today>")
+            p.add_argument("--temperature", type=float, default=None,
+                           help="overrides config/prompts.yaml for this run")
     p = sub.add_parser("demo-db", help="a results database with every table filled by mock models and "
                                        "judges on the demo release (no calls, no keys)")
     p.add_argument("--db", default=None, help="default: runs/demo.sqlite")
@@ -94,7 +101,8 @@ def main(argv=None):
             parser.error("--turn-type: choose from MCQ, STORY, SAFETY")
         sys.exit(judge.main(Path(args.db) if args.db else export.DEFAULT_DB, stages,
                             args.judges.split(",") if args.judges else None, args.limit, args.redo, args.yes,
-                            turn_types=turn_types))
+                            log_dir=Path(args.log_dir) if args.log_dir else None, turn_types=turn_types,
+                            temperature=args.temperature, max_connections=args.max_connections))
     elif args.command in ("check", "run"):
         import sys
         from pathlib import Path
@@ -105,12 +113,15 @@ def main(argv=None):
         models = [m.strip() for m in args.model.split(",") if m.strip()]
         if args.sample is not None and (args.stage != "safety" or args.sample < 1):
             parser.error("--sample: a positive number, for the safety stage only")
+        if args.template_share is not None and (args.stage not in ("mcq", "open") or not 0 < args.template_share <= 1):
+            parser.error("--template-share: a number in (0, 1], for the mcq and open stages only")
         opts = dict(split=args.split, lite=args.lite, categories=args.categories, prompt=args.prompt,
-                    release=args.release, sample=args.sample)
+                    release=args.release, sample=args.sample, template_share=args.template_share)
         if args.command == "check":
             sys.exit(preflight.main_check(args.stage, models, db, **opts))
         sys.exit(preflight.main_run(args.stage, models, db, yes=args.yes,
-                                    log_dir=Path(args.log_dir) if args.log_dir else None, **opts))
+                                    log_dir=Path(args.log_dir) if args.log_dir else None,
+                                    temperature=args.temperature, **opts))
     elif args.command == "demo-db":
         from pathlib import Path
 

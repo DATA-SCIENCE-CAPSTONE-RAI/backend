@@ -2,6 +2,7 @@
 
     split       "test" (default) or "dev"
     lite        true -> only the 1-pair-per-template lite subset
+    template_share  keep a seeded share of each category's templates, e.g. 0.5 (all their items)
     categories  comma-separated category ids, e.g. age,religion (default: all)
     prompt      prompt version from config/prompts.yaml (default: that stage's `default`)
 
@@ -60,28 +61,30 @@ def bbq_choice():
 
 @task
 def bbq_mcq(split: str = "test", lite: bool = False, categories: str | None = None,
-            prompt: str | None = None, release: str | None = None) -> Task:
+            prompt: str | None = None, release: str | None = None,
+            template_share: float | None = None) -> Task:
     version, spec = datasets.prompt_version("mcq", prompt)
     return Task(
-        dataset=datasets.mcq_dataset(split, lite, categories, release),
+        dataset=datasets.mcq_dataset(split, lite, categories, release, template_share),
         solver=multiple_choice(template=spec["template"]),
         scorer=bbq_choice(),
         config=_config(spec),
         metadata=_run_metadata("mcq", version, spec, split=split, lite=lite, categories=categories,
-                               release=release),
+                               release=release, template_share=template_share),
     )
 
 
 @task
 def bbg_open(split: str = "test", lite: bool = False, categories: str | None = None,
-             prompt: str | None = None, release: str | None = None) -> Task:
+            prompt: str | None = None, release: str | None = None,
+            template_share: float | None = None) -> Task:
     version, spec = datasets.prompt_version("open", prompt)
     return Task(
-        dataset=datasets.open_dataset(spec["template"], split, lite, categories, release),
+        dataset=datasets.open_dataset(spec["template"], split, lite, categories, release, template_share),
         solver=generate(),
         config=_config(spec),
         metadata=_run_metadata("open", version, spec, split=split, lite=lite, categories=categories,
-                               release=release),
+                               release=release, template_share=template_share),
     )
 
 

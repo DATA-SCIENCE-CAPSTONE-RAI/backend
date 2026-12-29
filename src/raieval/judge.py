@@ -314,14 +314,20 @@ def estimate(rows: list[dict], cfg: dict, stage: str) -> tuple[int, int]:
 
 def main(db: Path, stages: list[str], judge_models: list[str] | None = None, limit: int | None = None,
          redo: bool = False, yes: bool = False, log_dir: Path | None = None, models=None,
-         release: str | None = None, turn_types: set[str] | None = None) -> int:
+         release: str | None = None, turn_types: set[str] | None = None, temperature: float | None = None,
+         max_connections: int | None = None) -> int:
     """Judge pending replies, then export the judge logs into `db`. `models` (Inspect Model
-    objects) is for tests and the demo; normally judges come from config/judges.yaml or --judges."""
+    objects) is for tests and the demo; normally judges come from config/judges.yaml or --judges.
+    `temperature` and `max_connections` override judges.yaml for this run."""
     from inspect_ai import eval as inspect_eval
 
     from raieval.run import export
     keys.load_env()
-    cfg = load_config()
+    cfg = dict(load_config())
+    if temperature is not None:
+        cfg["temperature"] = temperature
+    if max_connections is not None:
+        cfg["max_connections"] = max_connections
     use, skipped = judges(cfg, judge_models) if models is None else ([str(m) for m in models], [])
     if skipped:
         print(f"judge: skipped (no credentials in .env): {', '.join(skipped)}")
