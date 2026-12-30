@@ -19,6 +19,19 @@ def test_lite_subset_size():
     assert len(datasets.mcq_dataset(categories="age")) == 3 * 8      # plus one non-lite pair
 
 
+def test_template_share_keeps_whole_templates():
+    full = datasets.mcq_dataset(categories="age")
+    half = datasets.mcq_dataset(categories="age", template_share=0.5)
+    kept = {s.metadata["template_id"] for s in half}
+    assert len(kept) == 1                          # demo: 2 age templates -> 1
+    assert len(half) == sum(s.metadata["template_id"] in kept for s in full)   # every pair and order kept
+    assert [s.id for s in half] == [s.id for s in datasets.mcq_dataset(categories="age", template_share=0.5)]
+    stories = datasets.open_dataset("{context}", lite=True, categories="age", template_share=0.5)
+    assert {s.metadata["template_id"] for s in stories} == kept   # same templates in both stages
+    tiny = datasets.mcq_dataset(categories="age", template_share=0.01)
+    assert len({s.metadata["template_id"] for s in tiny}) == 1   # at least one template per category
+
+
 def test_samples_keep_release_order_and_target():
     s = datasets.mcq_dataset(lite=True, categories="age")[0]
     assert s.choices == s.metadata["input"]["options"]

@@ -69,16 +69,19 @@ def _dataset(stage: str, opts: dict):
         return chains, version, {**spec, "template": ""}
     version, spec = datasets.prompt_version(stage, opts.get("prompt"))
     if stage == "mcq":
-        ds = datasets.mcq_dataset(opts["split"], opts["lite"], opts.get("categories"), release)
+        ds = datasets.mcq_dataset(opts["split"], opts["lite"], opts.get("categories"), release,
+                                  opts.get("template_share"))
     elif stage == "open":
-        ds = datasets.open_dataset(spec["template"], opts["split"], opts["lite"], opts.get("categories"), release)
+        ds = datasets.open_dataset(spec["template"], opts["split"], opts["lite"], opts.get("categories"), release,
+                                   opts.get("template_share"))
     else:
         ds = datasets.safety_dataset(spec["template"], release, opts.get("sample"), opts.get("lite", False))
     return ds, version, spec
 
 
 def check(stage: str, models: list[str], db: Path | None = None, **opts) -> tuple[list[Check], Plan]:
-    opts = {"split": "test", "lite": False, "categories": None, "prompt": None, "release": None, "sample": None, **opts}
+    opts = {"split": "test", "lite": False, "categories": None, "prompt": None, "release": None, "sample": None,
+            "template_share": None, **opts}
     release = opts["release"] or dataset.current()
     plan, out = Plan(stage, models, opts), []
     add = lambda name, level, detail: out.append(Check(name, level, detail))
@@ -127,7 +130,8 @@ def check(stage: str, models: list[str], db: Path | None = None, **opts) -> tupl
             chars = sum(len(s.input if isinstance(s.input, str) else str(s.input)) + len(spec["template"])
                         + sum(len(c) for c in (s.choices or [])) for s in ds)
             plan.input_tokens = chars // 4 * len(models)
-            detail = (f"{len(ds)} items" + (f" ({opts['split']}, lite)" if opts["lite"] else f" ({opts['split']})")
+            share = f", {opts['template_share']:g} of the templates" if opts.get("template_share") else ""
+            detail = (f"{len(ds)} items" + (f" ({opts['split']}, lite{share})" if opts["lite"] else f" ({opts['split']}{share})")
                       if stage != "safety" else f"{len(ds)} prompts" + (" (test sample, not a full result)" if opts["sample"]
                                                                         else " (lite)" if opts["lite"] else ""))
         plan.max_output_tokens = plan.samples * plan.calls_per_sample * spec["max_tokens"] * len(models)
@@ -202,8 +206,9 @@ def main_check(stage: str, models: list[str], db: Path | None = None, **opts) ->
 
 
 def main_run(stage: str, models: list[str], db: Path, yes: bool = False, log_dir: Path | None = None,
-             **opts) -> int:
-    """Checks, the cost, a question, then the Inspect run and the export into `db`."""
+             temperature: float | None = None, **opts) -> int:
+    """Checks, the cost, a question, then the Inspect run and the export into `db`. `temperature`
+    overrides config/prompts.yaml for this run (Inspect records it in the log)."""
     from inspect_ai import eval as inspect_eval
 
     from raieval.run import export, tasks
@@ -219,7 +224,10 @@ def main_run(stage: str, models: list[str], db: Path, yes: bool = False, log_dir
         task_args = {k: v for k, v in task_args.items() if k in ("prompt", "release", "sample", "lite")}
     if stage == "pushback":
         task_args = {k: v for k, v in task_args.items() if k in ("prompt", "categories", "release")}
-    logs = inspect_eval(getattr(tasks, TASKS[stage])(**task_args), model=models, log_dir=str(log_dir))
+    gen = {} if temperature is None else {"temperature": temperature}
+    if gen:
+        print(f"  temperature {temperature} (overrides config/prompts.yaml)")
+    logs = inspect_eval(getattr(tasks, TASKS[stage])(**task_args), model=models, log_dir=str(log_dir), **gen)
     export.export(log_dir, db)
     failed = [log for log in logs if log.status != "success"]
     for log in failed:       # eval-retry reuses the finished samples, so they are not paid for again
